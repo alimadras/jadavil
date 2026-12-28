@@ -97,7 +97,7 @@ def build_day(month: int, day: int, feed: dict,
 
 def _row(month: int, day: int, category: str, item: dict,
          line: WikiLine | None, date_source: dict) -> dict | None:
-    text = (item.get("text") or "").strip()
+    text = clean_text(item.get("text"))
     if not text:
         return None
     pages = item.get("pages") or []
@@ -239,7 +239,7 @@ def _main_page(category: str, pages: list[dict], text: str) -> dict | None:
 # --- matching + scoring ----------------------------------------------------
 
 def _match_line(item: dict, lines: list[WikiLine], used: set[int]) -> WikiLine | None:
-    text = item.get("text") or ""
+    text = clean_text(item.get("text"))
     year = item.get("year")
     best, best_score = None, 0.0
     for ln in lines:
@@ -266,7 +266,7 @@ def _find_twin(item: dict, events: list[dict]) -> dict | None:
     pages = item.get("pages") or []
     titles = {normalize_title(p.get("title") or "") for p in pages}
     located = {normalize_title(p.get("title") or "") for p in pages if p.get("coordinates")}
-    text = (item.get("text") or "").lower()
+    text = clean_text(item.get("text")).lower()
     best, best_score = None, 0.0
     for r in events:
         if r["date"].get("display_year") != year:
@@ -322,3 +322,14 @@ def _dedupe_key(row: dict) -> str:
 
 _MONTHS = ["January", "February", "March", "April", "May", "June", "July",
            "August", "September", "October", "November", "December"]
+
+
+_ODD_SPACE = re.compile(r"[\u00a0\u2007\u202f\u2009\u200a\u3000]")
+
+
+def clean_text(s: str | None) -> str:
+    """Feed text uses no-break/thin spaces ("World War\u00a0II"); store plain
+    spaces so search, matching and the app's text all behave. Newlines (used
+    between sub-observances) are kept."""
+    s = _ODD_SPACE.sub(" ", s or "")
+    return "\n".join(re.sub(r"[ \t]+", " ", ln).strip() for ln in s.splitlines()).strip()
