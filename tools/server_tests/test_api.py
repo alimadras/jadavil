@@ -93,7 +93,8 @@ class ApiTest(unittest.TestCase):
             + (f"$DB_SOCKET = {php_str(DB['socket'])};\n" if DB["socket"] else "")
             + f"$JADAVIL_API_KEY = {php_str(API_KEY)};\n"
             f"$JADAVIL_SEED_TOKEN = {php_str(SEED_TOKEN)};\n"
-            "$JADAVIL_ADMIN_USER_IDS = [1];\n")
+            "$JADAVIL_ADMIN_USER_IDS = [1];\n"
+            "$JADAVIL_REFRESH_LAG = 0;\n")
         (cls.root / "sql.php").write_text(SQL_HELPER)
 
         # Fresh database + schema (twice: the migration must be re-runnable).
@@ -305,6 +306,114 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(res["sent"], 50)
         self.assertEqual(res["accepted"], 50)
         self.assertEqual(res["rejected"], 0)
+
+    # ---- published events: promote + today / event / refresh ----
+
+    def promoted_events(self):
+        return {int(r["id"]): r for r in self.sql("SELECT id, external_id, status, section FROM jdv_events")}
+
+    def test_10_promote(self):
+        expected = self.count("status IN ('new','verified') AND (jdn IS NOT NULL OR recurring=1) "
+                              "AND (place_name IS NOT NULL OR category='observance')")
+        verified_ext = self.rows[1]["external_id"]  # marked verified in test_04
+        status, body = self.call({"op": "promoteCandidates", "origin": "wikipedia_onthisday"})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["promoted"], expected)
+        self.assertEqual(self.call({"op": "promoteCandidates"})[1]["promoted"], 0)
+        self.assertEqual(self.count("status='seeded' AND merged_into IS NOT NULL"), expected)
+        self.assertEqual(self.call({"op": "promoteCandidates"}, token=PLAIN_TOKEN)[0], 403)
+        ev = self.sql(f"SELECT status FROM jdv_events WHERE external_id='{verified_ext}'")
+        self.assertEqual(ev[0]["status"], "verified")
+        # Shared people/places: Washington is one row however many events name him.
+        self.assertEqual(int(self.sql("SELECT COUNT(*) AS n FROM jdv_people WHERE wikidata='Q23'")[0]["n"]), 1)
+        # Promote a needs_location row by id: it is published, flagged.
+        nl = self.sql("SELECT id FROM jdv_seed_candidates WHERE place_name IS NULL AND status='new' "
+                      "AND jdn IS NOT NULL LIMIT 1")
+        if nl:
+            body = self.call({"op": "promoteCandidates", "ids": [int(nl[0]["id"])]})[1]
+            self.assertEqual(body["promoted"], 1)
+
+    def test_11_today_western(self):
+        status, body = self.call({"op": "today", "month": 12, "day": 26, "limit": 500}, token=None)
+        self.assertEqual(status, 200, body)
+        events = body["events"]
+        self.assertEqual(body["total"], len(self.promoted_events()))
+        self.assertEqual(len(events), body["total"])
+        self.assertTrue(events[0]["selected"])
+        rel = [e["relevance"] for e in events if not e["selected"]]
+        self.assertEqual(rel, sorted(rel, reverse=True))
+        t = next(e for e in events if e["category"] == "event" and "Trenton" in e["summary"])
+        self.assertEqual(t["date"]["hijri"], {"y": 1190, "m": 11, "d": 16})
+        self.assertEqual((t["date"]["jdn"], t["date"]["display_year"]), (2370091, 1776))
+        self.assertEqual(t["place"]["country"], "United States")
+        self.assertAlmostEqual(t["place"]["lat"], 40.225833, places=5)
+        self.assertIn("George Washington", [p["name"] for p in t["people"]])
+        self.assertEqual(t["sources"][0]["license"], "CC BY-SA 4.0")
+        self.assertTrue(any(s["kind"] == "citation:book" and s.get("isbn") for s in t["sources"]))
+        obs = [e for e in events if e["category"] == "observance"]
+        self.assertTrue(obs and all(e["date"]["recurring"] and e["date"]["jdn"] is None for e in obs))
+        # Paging + category filter.
+        page = self.call({"op": "today", "month": 12, "day": 26, "limit": 10, "offset": 10})[1]
+        self.assertEqual([e["id"] for e in page["events"]], [e["id"] for e in events[10:20]])
+        births = self.call({"op": "today", "month": 12, "day": 26, "categories": ["birth"]})[1]
+        self.assertTrue(births["events"] and all(e["category"] == "birth" for e in births["events"]))
+        self.assertEqual(self.call({"op": "today", "month": 12, "day": 27})[1]["total"], 0)
+        self.assertEqual(self.call({"op": "today", "month": 13, "day": 1})[0], 400)
+        self.assertEqual(self.call({"op": "today", "month": 12})[0], 400)
+
+    def test_12_today_hijri(self):
+        body = self.call({"op": "today", "basis": "hijri", "month": 11, "day": 16, "limit": 500})[1]
+        self.assertTrue(any("Trenton" in e["summary"] for e in body["events"]))
+        self.assertTrue(all(e["date"]["hijri"]["m"] == 11 and e["date"]["hijri"]["d"] == 16
+                            for e in body["events"]))
+        self.assertFalse(any(e["category"] == "observance" for e in body["events"]))
+
+    def test_13_event(self):
+        some = next(iter(self.promoted_events()))
+        status, body = self.call({"op": "event", "id": some}, token=None)
+        self.assertEqual((status, body["event"]["id"]), (200, some))
+        self.assertEqual(self.call({"op": "event", "id": 99999999})[0], 404)
+        self.assertEqual(self.call({"op": "event", "id": "1"})[0], 400)
+
+    def refresh_all(self, cursor="", limit=97):
+        seen, removed, pages = [], [], 0
+        while True:
+            status, body = self.call({"op": "refresh", "cursor": cursor, "limit": limit}, token=None)
+            self.assertEqual(status, 200, body)
+            seen += [e["id"] for e in body["events"]]
+            removed += [r["id"] for r in body["removed"]]
+            cursor = body["cursor"]
+            pages += 1
+            if not body["more"]:
+                return seen, removed, cursor, pages
+
+    def test_14_refresh_and_tombstones_and_gating(self):
+        events = self.promoted_events()
+        seen, removed, cursor, pages = self.refresh_all()
+        self.assertEqual(sorted(seen), sorted(events))
+        self.assertEqual(len(seen), len(set(seen)))
+        self.assertGreater(pages, 1)
+        self.assertEqual(removed, [])
+        # Nothing changed: an empty page with the same cursor.
+        again = self.call({"op": "refresh", "cursor": cursor})[1]
+        self.assertEqual((again["events"], again["removed"], again["cursor"]), ([], [], cursor))
+        self.assertEqual(self.call({"op": "refresh", "cursor": "bogus"})[0], 400)
+
+        ids = sorted(events)
+        gone, gated = ids[0], ids[1]
+        self.sql(f"UPDATE jdv_events SET status='removed' WHERE id={gone};"
+                 f"UPDATE jdv_events SET section='fatimid' WHERE id={gated};")
+        seen2, removed2, _, _ = self.refresh_all(cursor)
+        self.assertEqual((seen2, removed2), ([], [gone]))
+        self.assertEqual(self.call({"op": "event", "id": gone})[0], 404)
+        # Gated rows never reach a client: not in today, event, or a full pull.
+        self.assertEqual(self.call({"op": "event", "id": gated}, token=USER_TOKEN)[0], 404)
+        today = self.call({"op": "today", "month": 12, "day": 26, "limit": 500})[1]
+        self.assertNotIn(gated, [e["id"] for e in today["events"]])
+        self.assertNotIn(gone, [e["id"] for e in today["events"]])
+        full, full_removed, _, _ = self.refresh_all()
+        self.assertNotIn(gated, full + full_removed)
+        self.assertIn(gone, full_removed)
 
 
 if __name__ == "__main__":

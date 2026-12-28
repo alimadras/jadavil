@@ -18,6 +18,10 @@
 //   ping              -> {ok, server_time}
 //   submitCandidates  -> upsert seed candidates (admin)
 //   candidateStats    -> counts by status/category/origin (admin)
+//   promoteCandidates -> copy candidates into jdv_events (admin)
+//   today             -> events on a Western or Hijri day of the year
+//   event             -> one event
+//   refresh           -> incremental sync (keyset cursor + tombstones)
 
 declare(strict_types=1);
 
@@ -96,6 +100,27 @@ function require_admin(): array {
     fail(403, 'forbidden');
 }
 
+/** Integer field with bounds; $default when absent (null = required). */
+function in_int(array $b, string $k, int $min, int $max, ?int $default = null): int {
+    $v = $b[$k] ?? null;
+    if ($v === null) {
+        if ($default === null) fail(400, "field:$k");
+        return $default;
+    }
+    if (!is_int($v) || $v < $min || $v > $max) fail(400, "field:$k");
+    return $v;
+}
+
+/** Optional list of strings, each from $allowed. */
+function in_enum_list(array $b, string $k, array $allowed): array {
+    $v = $b[$k] ?? [];
+    if (!is_array($v) || !jdv_is_list($v)) fail(400, "field:$k");
+    foreach ($v as $x) {
+        if (!is_string($x) || !in_array($x, $allowed, true)) fail(400, "field:$k");
+    }
+    return array_values(array_unique($v));
+}
+
 // ---- auth + parse ----------------------------------------------------------
 
 global $JADAVIL_API_KEY;
@@ -114,6 +139,7 @@ if (!is_array($body)) fail(400, 'json');
 $op = is_string($body['op'] ?? null) ? $body['op'] : '';
 
 require_once __DIR__ . '/admin/_jadavil_candidates.php';
+require_once __DIR__ . '/admin/_jadavil_events.php';
 
 try {
     switch ($op) {
@@ -133,6 +159,60 @@ try {
     case 'candidateStats': {
         require_admin();
         ok(['stats' => candidate_stats()]);
+    }
+
+    case 'promoteCandidates': {
+        $admin = require_admin();
+        $ids = $body['ids'] ?? [];
+        if (!is_array($ids) || !jdv_is_list($ids) || count($ids) > PROMOTE_LIMIT_MAX) fail(400, 'field:ids');
+        foreach ($ids as $id) if (!is_int($id) || $id < 1) fail(400, 'field:ids');
+        $month = isset($body['month']) ? in_int($body, 'month', 1, 12) : null;
+        $day = $month === null ? null : in_int($body, 'day', 1, 31);
+        $conf = $body['min_confidence'] ?? 0;
+        if (!is_int($conf) && !is_float($conf)) fail(400, 'field:min_confidence');
+        $origin = $body['origin'] ?? null;
+        if ($origin !== null && !in_array($origin, CANDIDATE_ORIGINS, true)) fail(400, 'field:origin');
+        $statuses = in_enum_list($body, 'statuses', ['new', 'verified']);
+        ok(promote_candidates([
+            'ids' => $ids,
+            'origin' => $origin,
+            'categories' => in_enum_list($body, 'categories', CANDIDATE_CATEGORIES),
+            'min_confidence' => (float)$conf,
+            'require_place' => ($body['require_place'] ?? true) !== false,
+            'statuses' => $statuses === [] ? ['new', 'verified'] : $statuses,
+            'month' => $month,
+            'day' => $day,
+            'limit' => $ids !== [] ? count($ids) : in_int($body, 'limit', 1, PROMOTE_LIMIT_MAX, 500),
+        ], $admin));
+    }
+
+    // ---- reads (API key; a bearer only widens the allowed sections) ----
+
+    case 'today': {
+        $basis = $body['basis'] ?? 'western';
+        if ($basis !== 'western' && $basis !== 'hijri') fail(400, 'field:basis');
+        $month = in_int($body, 'month', 1, 12);
+        $day = in_int($body, 'day', 1, $basis === 'hijri' ? 30 : 31);
+        ok(events_today([
+            'basis' => $basis,
+            'month' => $month,
+            'day' => $day,
+            'categories' => in_enum_list($body, 'categories', CANDIDATE_CATEGORIES),
+            'limit' => in_int($body, 'limit', 1, TODAY_LIMIT_MAX, 200),
+            'offset' => in_int($body, 'offset', 0, 1000000, 0),
+        ], current_user_row()));
+    }
+
+    case 'event': {
+        $e = event_by_id(in_int($body, 'id', 1, PHP_INT_MAX), current_user_row());
+        if ($e === null) fail(404, 'not_found');
+        ok(['event' => $e]);
+    }
+
+    case 'refresh': {
+        $cursor = $body['cursor'] ?? '';
+        if (!is_string($cursor) || strlen($cursor) > 64) fail(400, 'field:cursor');
+        ok(events_refresh($cursor, in_int($body, 'limit', 1, REFRESH_LIMIT_MAX, 500), current_user_row()));
     }
 
     default:
