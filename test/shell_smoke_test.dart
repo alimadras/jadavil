@@ -4,11 +4,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jadavil/main.dart';
 import 'package:jadavil/services/calendar_service.dart';
+import 'package:jadavil/services/dbhelper.dart';
 
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await CalendarService.instance.load();
+    DBHelper.instance.useMemoryForTest();
   });
 
   testWidgets('onboarding then Today with both calendars', (tester) async {

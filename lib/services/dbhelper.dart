@@ -72,7 +72,7 @@ class DBHelper {
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
   Future<Database?> _open() async {
-    if (_broken) return null;
+    if (_broken || kIsWeb) return null;
     if (_db != null) return _db;
     try {
       final dir = await getApplicationDocumentsDirectory();
@@ -264,9 +264,13 @@ class DBHelper {
     return hm != null && hd != null && await dayFetchedAt(DayBasis.hijri, hm, hd) != null;
   }
 
-  /// Test hook: forget everything (in-memory store only).
+  /// Test hook: use (and empty) the in-memory store. Widget tests must call
+  /// it: opening the real database does file I/O that never completes under
+  /// the test's fake clock, so `pumpAndSettle` would time out.
   @visibleForTesting
-  void resetMemoryForTest() {
+  void useMemoryForTest() {
+    _broken = true;
+    _db = null;
     _memEvents.clear();
     _memFetches.clear();
   }

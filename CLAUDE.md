@@ -60,7 +60,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - The Hijri basis sends the Hijri month/day of the user's *adjusted* today. So a card's Hijri day always equals the Hijri day shown at the top of the page.
   - Hijri days have no observances, because those carry no Hijri date.
 - `lib/models/event.dart` holds `HistEvent`, `EventDate`, `Place`, `Person` and `Source`. `Source` keeps the raw fields, because each citation kind has different ones.
-- **Without `--dart-define=JADAVIL_API_KEY`**, the app runs from the cache only (empty on a fresh install). Tests set `SyncService.instance.apiKeyOverride` and a `MockClient`.
+- **Without `--dart-define=JADAVIL_API_KEY`**, the app runs from the cache only (empty on a fresh install). Widget tests call `DBHelper.instance.useMemoryForTest()` (the real DB open does file I/O that hangs under the fake clock) and set `SyncService.instance.apiKeyOverride` + a `MockClient`.
 
 ### CalendarService (`lib/services/calendar_service.dart`)
 - Singleton with two notifiers:

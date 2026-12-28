@@ -22,7 +22,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await CalendarService.instance.load();
-    DBHelper.instance.resetMemoryForTest();
+    DBHelper.instance.useMemoryForTest();
     requests = [];
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
