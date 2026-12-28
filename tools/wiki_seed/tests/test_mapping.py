@@ -201,3 +201,47 @@ class Heuristics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FullYearRegressions(unittest.TestCase):
+    """Shapes found in the full-year run that the 26 December page lacks."""
+
+    def person(self, title, desc="American astronaut"):
+        return {"title": title, "normalizedtitle": title.replace("_", " "),
+                "description": desc, "content_urls": {}}
+
+    def test_group_deaths_get_one_row_per_member(self):
+        feed = {"deaths": [
+            {"year": 1967, "text": "crew of Apollo 1", "pages": [self.person("Gus_Grissom")]},
+            {"year": 1967, "text": "crew of Apollo 1", "pages": [self.person("Ed_White_(astronaut)")]},
+            {"year": 1967, "text": "crew of Apollo 1", "pages": [self.person("Roger_B._Chaffee")]},
+        ]}
+        rows, stats = mapping.build_day(1, 27, feed)
+        self.assertEqual(sorted(r["title"] for r in rows), [
+            "Death of Ed White", "Death of Gus Grissom", "Death of Roger B. Chaffee"])
+        self.assertEqual(len({r["external_id"] for r in rows}), 3)
+        self.assertEqual(stats["repeats_dropped"], 0)
+        self.assertTrue(all(r["summary"].endswith(", crew of Apollo 1") for r in rows))
+
+    def test_renamed_person_is_not_a_group(self):
+        feed = {"deaths": [{"year": 1924, "text": "Lenin, Russian revolutionary",
+                            "pages": [self.person("Vladimir_Lenin", "Russian revolutionary (1870–1924)")]}]}
+        rows, _ = mapping.build_day(1, 21, feed)
+        self.assertEqual(rows[0]["title"], "Death of Lenin")
+
+    def test_repeated_selected_blurb_is_dropped(self):
+        blurb = {"year": 1885, "text": "The Mikado premieres at the Savoy Theatre.",
+                 "pages": [{"title": "The_Mikado", "normalizedtitle": "The Mikado",
+                            "description": "comic opera by Gilbert and Sullivan"}]}
+        rows, stats = mapping.build_day(3, 14, {"selected": [blurb, dict(blurb)]})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(stats["repeats_dropped"], 1)
+
+    def test_long_heading_stays_out_of_the_title(self):
+        head = ("Sidereal winter solstice's eve celebrations in South and Southeast Asian "
+                "cultures; the last day of the six-month Dakshinayana period (see January 14):")
+        feed = {"holidays": [{"text": f"{head}\nBhogi (Andhra Pradesh, Tamil Nadu)", "pages": []},
+                             {"text": f"{head}\nUruka (Assam)", "pages": []}]}
+        rows, _ = mapping.build_day(1, 13, feed)
+        self.assertEqual(sorted(r["title"] for r in rows), ["Bhogi", "Uruka"])
+        self.assertTrue(all(r["summary"].startswith("Sidereal winter") for r in rows))

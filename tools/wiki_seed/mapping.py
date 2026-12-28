@@ -83,8 +83,21 @@ def build_day(month: int, day: int, feed: dict,
             row["relevance_baseline"] = _relevance(row)
             rows.append(row)
 
+    # The feed occasionally repeats an item verbatim (the same front-page
+    # blurb twice). Same external id = same item: keep the first.
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for r in rows:
+        if r["external_id"] in seen:
+            continue
+        seen.add(r["external_id"])
+        unique.append(r)
+    repeats = len(rows) - len(unique)
+    rows = unique
+
     stats = {
         "date": f"{month:02d}-{day:02d}",
+        "repeats_dropped": repeats,
         "feed": {s: len(feed.get(s) or []) for s in ("selected", *FEED_TO_CATEGORY)},
         "wikitext": {s: len(v) for s, v in by_section.items()} if wiki_lines is not None else None,
         "selected_merged": selected_dupes,
@@ -127,7 +140,7 @@ def _row(month: int, day: int, category: str, item: dict,
         else:
             date_error = f"{year}-{month:02d}-{day:02d} is not a valid date"
 
-    title, summary = _title_summary(category, text)
+    title, summary = _title_summary(category, text, pages)
     people = _people(category, pages)
     # A sub-observance happens where the child says ("Family Day (Vanuatu)"),
     # not where its parent does ("Boxing Day ... (Commonwealth of Nations)").
@@ -155,7 +168,8 @@ def _row(month: int, day: int, category: str, item: dict,
         sources += [c.as_source() for c in line.citations]
 
     row = {
-        "external_id": _external_id(month, day, category, year, text),
+        "external_id": _external_id(month, day, category, year, text,
+                                    group_subject(category, text, pages)),
         "origin": "wikipedia_onthisday",
         "category": category,
         "section": "general",
@@ -184,6 +198,7 @@ def _row(month: int, day: int, category: str, item: dict,
     return row
 
 
+HEADING_IN_TITLE_MAX = 40
 _RELATED = re.compile(r",?\s*and (?:its|their) related observances:?\s*$", re.I)
 _TRAILING_PARENS = re.compile(r"\s*\([^)]*\)\s*$")
 
@@ -218,10 +233,29 @@ def _observance_title(line: str) -> str:
     return _TRAILING_PARENS.sub("", first).rstrip(":").strip()
 
 
-def _title_summary(category: str, text: str) -> tuple[str, str]:
+def group_subject(category: str, text: str, pages: list[dict]) -> str | None:
+    """For a birth/death item that names a group ("crew of Apollo 1"), the
+    person it is about. The feed sends one item per member with the same
+    text, each with that member's page first."""
+    if category not in ("birth", "death") or not pages:
+        return None
+    name = text.split(",", 1)[0].strip()
+    subject = (pages[0].get("normalizedtitle") or pages[0].get("title") or "").replace("_", " ")
+    subject = _TRAILING_PARENS.sub("", subject).strip()
+    if not subject or subject.lower() in text.lower() or not looks_like_person(pages[0].get("description")):
+        return None
+    if any(w in name.lower().split() for w in subject.lower().split()):
+        return None  # "Abraham Lincoln" vs "Lincoln": a renamed person, not a group
+    return subject
+
+
+def _title_summary(category: str, text: str, pages: list[dict] | None = None) -> tuple[str, str]:
     if category in ("birth", "death"):
-        name = text.split(",", 1)[0].strip()
         verb = "Birth" if category == "birth" else "Death"
+        member = group_subject(category, text, pages or [])
+        if member:
+            return _clip(f"{verb} of {member}"), f"{member}, {text}"
+        name = text.split(",", 1)[0].strip()
         return _clip(f"{verb} of {name}"), text
     if category == "observance":
         parent, child = split_observance(text)
@@ -233,7 +267,10 @@ def _title_summary(category: str, text: str) -> tuple[str, str]:
             child_title = child.rstrip(".")
         if _parent_kind(parent) == "header":
             heading = parent.rstrip(":").strip()
-            return _clip(f"{heading}: {child_title}"), f"{heading}: {child}"
+            # Short headings name the kind ("Christian feast day: X"); long
+            # ones are explanations and would push the child out of the title.
+            title = f"{heading}: {child_title}" if len(heading) <= HEADING_IN_TITLE_MAX else child_title
+            return _clip(title), f"{heading}: {child}"
         return _clip(child_title), f"{child.rstrip('.')}. Related to {_parent_name(parent)}."
     return _clip(text), text
 
@@ -380,8 +417,12 @@ def rescore(row: dict, sitelinks: int | None = None) -> None:
     row["confidence"] = _confidence(row)
 
 
-def _external_id(month: int, day: int, category: str, year, text: str) -> str:
-    h = hashlib.sha1(f"{year}|{text}".encode("utf-8")).hexdigest()[:12]
+def _external_id(month: int, day: int, category: str, year, text: str,
+                 member: str | None = None) -> str:
+    # The member is only added for group items, so every other id is
+    # unchanged from earlier scrapes.
+    key = f"{year}|{text}" if member is None else f"{year}|{text}|{member}"
+    h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
     return f"wiki:{month:02d}-{day:02d}:{category}:{h}"
 
 
