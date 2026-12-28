@@ -14,18 +14,26 @@ class DateBadge extends StatelessWidget {
     required this.jdn,
     this.precision = DatePrecision.day,
     this.large = false,
+    this.applyAdjust = true,
   });
 
   final int jdn;
   final DatePrecision precision;
   final bool large;
 
+  /// The user's ±day Hijri adjustment models local moon sighting for the
+  /// *present*. Historical event dates are shown in the plain tabular
+  /// calendar (`applyAdjust: false`), the same one the server matches the
+  /// Hijri "this day" on, so a card's Hijri day always equals the day shown
+  /// at the top of the Today page.
+  final bool applyAdjust;
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<HijriCalendar>(
       valueListenable: CalendarService.instance.calendar,
       builder: (context, cal, _) {
-        final h = cal.fromJdn(jdn);
+        final h = (applyAdjust ? cal : cal.withAdjust(0)).fromJdn(jdn);
         final w = jdnToWestern(jdn);
         final showArabic =
             precision == DatePrecision.day || precision == DatePrecision.month;

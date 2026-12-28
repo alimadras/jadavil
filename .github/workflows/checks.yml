@@ -21,6 +21,8 @@ jobs:
             run: flutter test --timeout 30s test/hijri_test.dart
           - name: shell smoke
             run: flutter test --timeout 30s test/shell_smoke_test.dart
+          - name: today page
+            run: flutter test --timeout 30s test/event_model_test.dart test/today_page_test.dart
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4

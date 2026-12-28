@@ -368,6 +368,15 @@ class ApiTest(unittest.TestCase):
                             for e in body["events"]))
         self.assertFalse(any(e["category"] == "observance" for e in body["events"]))
 
+    def test_12b_today_cursor_starts_incremental_sync(self):
+        cursor = self.call({"op": "today", "month": 12, "day": 26, "limit": 1})[1]["cursor"]
+        body = self.call({"op": "refresh", "cursor": cursor})[1]
+        self.assertEqual((body["events"], body["removed"]), ([], []))
+        some = next(iter(self.promoted_events()))
+        self.sql(f"UPDATE jdv_events SET witness_count = witness_count + 1 WHERE id={some}")
+        body = self.call({"op": "refresh", "cursor": cursor})[1]
+        self.assertEqual([e["id"] for e in body["events"]], [some])
+
     def test_13_event(self):
         some = next(iter(self.promoted_events()))
         status, body = self.call({"op": "event", "id": some}, token=None)
