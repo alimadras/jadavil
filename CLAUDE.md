@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅) + read-only cards · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -71,7 +71,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Config.** Add the Jadavil block from `tools/admin/db_config.example.php` to the existing gitignored `db_config.php`: `$JADAVIL_API_KEY`, `$JADAVIL_SEED_TOKEN` (64 hex, the same value as the `JADAVIL_ADMIN_TOKEN` repo secret) and `$JADAVIL_ADMIN_USER_IDS`.
 - **Auth.**
   - `X-Api-Key` is required on every op.
-  - Admin ops (`submitCandidates`, `candidateStats`) also need a bearer token: either the seed token, or the `auth_tokens` token of a user in `$JADAVIL_ADMIN_USER_IDS`.
+  - Admin ops (`submitCandidates`, `candidateStats`, `promoteCandidates`) also need a bearer token: either the seed token, or the `auth_tokens` token of a user in `$JADAVIL_ADMIN_USER_IDS`.
   - The responses are 401 for no key or no bearer, and 403 for a bearer that isn't an admin.
 - **Code layout.**
   - `jadavil_api.php` only does auth, parsing and op dispatch.
@@ -84,6 +84,20 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - A row whose payload is unchanged is a no-op (`payload_hash`).
   - **A row whose status is not `new` is never overwritten**, so a re-scrape can't undo review work.
   - The response is `{ok, accepted, inserted, updated, unchanged, skipped_reviewed, rejected_count, rejected[≤50]}`.
+- **Published tables** (migration 2):
+  - `jdv_events` holds the published events. `jdv_places` and `jdv_people` are shared rows, deduped on the Wikidata id or else a normalised key. `jdv_event_people` links people to events, and `jdv_sources` holds the sources in order.
+  - `updated_at` is `DATETIME(3)` and drives sync.
+- **`promoteCandidates`** (admin) copies candidates into `jdv_events`:
+  - It takes either explicit `ids`, or a filter: `origin`, `categories`, `min_confidence`, `require_place` (default true; observances are exempt), `statuses` (new/verified) and `month`+`day`, with `limit` ≤ 1000. Re-call it while `more` is true.
+  - Rows without a usable date are never promoted.
+  - A verified candidate becomes a `verified` event; any other becomes `pending`.
+  - Each promoted candidate becomes `seeded` with `merged_into` set. Re-promoting rebuilds that event's people and sources.
+- **Read ops** need the API key; the bearer is optional. They all return the same event payload: `{id, category, section, selected, title, summary, details, date{year, display_year, month, day, precision, calendar_origin, recurring, jdn, hijri{y,m,d}}, place, needs_location, people[], sources[], relevance, witness_count, status, updated_at}`.
+  - `today {month, day, basis: western|hijri, categories?, limit ≤ 500, offset}` returns `{total, events}`, ordered selected-first, then by relevance. Western basis includes recurring observances. For Hijri basis the client sends the Hijri day of its *adjusted* today.
+  - `event {id}` returns the event, or 404.
+  - `refresh {cursor, limit ≤ 1000}` returns `{events, removed[], cursor, more}`. It uses keyset pagination on `(updated_at, id)` with an opaque cursor (`''` means a full pull). Removed events come back as tombstones. It lags "now" by `$JADAVIL_REFRESH_LAG` seconds (default 30), so a row from a slow transaction can't slip behind a client's cursor.
+  - Status `removed` is hidden everywhere except as a tombstone.
+- **Gating.** `jdv_allowed_sections($user)` is applied in SQL in every read op. It returns `['general']` until Phase 8 adds approved `fatimid` access.
 - **Tests.**
   - `php tools/server_tests/calendar_test.php`.
   - `python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'` lays out a server-shaped docroot in a temp dir, runs `php -S`, and drives the API with the 26 December fixture rows. It needs a MySQL/MariaDB (`JDV_TEST_DB_*` env) and skips without one unless `JDV_TEST_REQUIRE_DB=1`.
@@ -114,8 +128,8 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `tools/jadavil_common/hijri.py`: Python port of the calendar module.
 - `test/fixtures/calendar_vectors.json`: shared Dart + Python calendar vectors.
 - `tools/jadavil_api.php`: the server API (auth + op dispatch).
-- `tools/admin/_jadavil_db.php`, `_jadavil_calendar.php`, `_jadavil_candidates.php`: server helpers and op logic. `db_config.example.php` is the config template.
-- `tools/jadavil_migrations.sql`: MySQL schema (`jdv_seed_candidates`, plus `users`/`auth_tokens` if they are missing).
+- `tools/admin/_jadavil_db.php`, `_jadavil_calendar.php`, `_jadavil_candidates.php`, `_jadavil_events.php`: server helpers and op logic. `db_config.example.php` is the config template.
+- `tools/jadavil_migrations.sql`: MySQL schema (`jdv_seed_candidates`, `jdv_events`/`places`/`people`/`event_people`/`sources`, plus `users`/`auth_tokens` if they are missing).
 - `tools/server_tests/`: PHP calendar test + API integration test.
 - `tools/admin/.htaccess`: Basic-auth guard for the PHP admin pages; denies `_*.php` and `db_config.php`.
 - `docs/plan.md`: the approved roadmap (data model, ops, timeline LOD, seed and parser pipelines).

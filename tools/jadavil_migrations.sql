@@ -8,8 +8,8 @@
 -- one Google/Apple account works across both apps. Every Jadavil table is
 -- prefixed `jdv_` so nothing collides with Lisanish tables.
 --
--- Later migrations add jdv_events, jdv_places, jdv_people, jdv_sources,
--- engagement and points tables (docs/plan.md).
+-- Migration 2 (below) adds the published tables jdv_events, jdv_places,
+-- jdv_people, jdv_event_people, jdv_sources. Later: engagements, points.
 
 SET NAMES utf8mb4;
 
@@ -116,6 +116,121 @@ CREATE TABLE IF NOT EXISTS jdv_seed_candidates (
   KEY idx_jdn (jdn)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 2: published events (what the app reads).
+--
+-- Candidates are promoted into these tables by the admin op
+-- promoteCandidates. People and places are shared rows so filters group
+-- consistently (dedupe on wikidata id, else on a normalised key).
+
+CREATE TABLE IF NOT EXISTS jdv_places (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  place_key   CHAR(40)     NOT NULL,          -- sha1 of wikidata id, or of name|country|precision|lat|lng
+  name        VARCHAR(255) NOT NULL,
+  name_ar     VARCHAR(255) NULL,
+  area        VARCHAR(255) NULL,
+  country     VARCHAR(128) NULL,
+  region      VARCHAR(64)  NULL,
+  lat         DECIMAL(9,6) NULL,
+  lng         DECIMAL(9,6) NULL,
+  `precision` VARCHAR(12)  NOT NULL DEFAULT 'exact',
+  wikidata    VARCHAR(16)  NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_place_key (place_key),
+  KEY idx_country (country),
+  KEY idx_region (region)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS jdv_people (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  person_key  CHAR(40)     NOT NULL,          -- sha1 of wikidata id, or of lower(name)
+  name        VARCHAR(255) NOT NULL,
+  name_ar     VARCHAR(255) NULL,
+  description VARCHAR(500) NULL,
+  wikidata    VARCHAR(16)  NULL,
+  wiki_url    VARCHAR(500) NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_person_key (person_key),
+  KEY idx_name (name(191))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS jdv_events (
+  id                 BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  external_id        VARCHAR(96)  NOT NULL,
+  candidate_id       BIGINT UNSIGNED NULL,
+  origin             VARCHAR(32)  NOT NULL,
+  category           VARCHAR(16)  NOT NULL,
+  section            VARCHAR(16)  NOT NULL DEFAULT 'general',
+  selected           TINYINT      NOT NULL DEFAULT 0,
+  lang               VARCHAR(12)  NOT NULL DEFAULT 'en',
+  title              VARCHAR(255) NOT NULL,
+  summary            TEXT         NOT NULL,
+  details            TEXT         NULL,
+  date_year          INT          NULL,
+  date_display_year  INT          NULL,
+  date_month         TINYINT UNSIGNED NOT NULL,
+  date_day           TINYINT UNSIGNED NOT NULL,
+  date_precision     VARCHAR(12)  NOT NULL DEFAULT 'day',
+  date_calendar      VARCHAR(12)  NOT NULL DEFAULT 'western',
+  recurring          TINYINT      NOT NULL DEFAULT 0,
+  jdn                INT          NULL,
+  hijri_year         INT          NULL,
+  hijri_month        TINYINT UNSIGNED NULL,
+  hijri_day          TINYINT UNSIGNED NULL,
+  place_id           BIGINT UNSIGNED NULL,
+  needs_location     TINYINT      NOT NULL DEFAULT 0,
+  relevance_baseline DECIMAL(4,3) NOT NULL DEFAULT 0.000,
+  relevance_score    DECIMAL(6,3) NOT NULL DEFAULT 0.000,  -- baseline + community (Phase 3/4)
+  witness_count      INT UNSIGNED NOT NULL DEFAULT 0,
+  status             VARCHAR(12)  NOT NULL DEFAULT 'pending', -- pending | verified | disputed | removed
+  created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_external (external_id),
+  KEY idx_western_day (section, date_month, date_day),
+  KEY idx_hijri_day (section, hijri_month, hijri_day),
+  KEY idx_jdn_score (jdn, relevance_score),
+  KEY idx_place_jdn (place_id, jdn),
+  KEY idx_updated (updated_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS jdv_event_people (
+  event_id    BIGINT UNSIGNED NOT NULL,
+  person_id   BIGINT UNSIGNED NOT NULL,
+  role        VARCHAR(32)  NOT NULL DEFAULT '',   -- '' | subject | ...
+  ord         SMALLINT     NOT NULL DEFAULT 0,
+  confidence  DECIMAL(4,3) NULL,
+  method      VARCHAR(32)  NULL,
+  PRIMARY KEY (event_id, person_id, role),
+  KEY idx_person (person_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS jdv_sources (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  event_id    BIGINT UNSIGNED NOT NULL,
+  ord         SMALLINT     NOT NULL DEFAULT 0,
+  kind        VARCHAR(32)  NOT NULL,              -- wikipedia | citation:book | citation:web | ...
+  title       VARCHAR(500) NULL,
+  url         VARCHAR(1000) NULL,
+  revision    VARCHAR(32)  NULL,
+  license     VARCHAR(64)  NULL,
+  attribution VARCHAR(500) NULL,
+  author      VARCHAR(500) NULL,
+  publisher   VARCHAR(255) NULL,
+  pub_date    VARCHAR(64)  NULL,
+  page        VARCHAR(128) NULL,
+  isbn        VARCHAR(32)  NULL,
+  work        VARCHAR(500) NULL,
+  chapter     VARCHAR(500) NULL,
+  PRIMARY KEY (id),
+  KEY idx_event (event_id, ord)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;
+--   SELECT status, category, COUNT(*) FROM jdv_events GROUP BY status, category;
