@@ -1,0 +1,9 @@
+AuthType Basic
+AuthName "Jadavil Admin"
+AuthUserFile /var/www/html/horizons/admin/.htpasswd
+Require valid-user
+
+# Deny direct access to helper includes.
+<FilesMatch "^(db_config\.php|_.+\.php)$">
+    Require all denied
+</FilesMatch>

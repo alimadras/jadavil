@@ -1,0 +1,42 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:jadavil/pages/onboarding.dart';
+import 'package:jadavil/pages/shell.dart';
+import 'package:jadavil/services/calendar_service.dart';
+import 'package:jadavil/theme.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Later phases add AuthService.load() here and an unawaited
+  // SyncService.hydrate() after it (see CLAUDE.md, "Boot").
+  await CalendarService.instance.load();
+  final prefs = await SharedPreferences.getInstance();
+  final showOnboarding = !(prefs.getBool(kOnboardingCompletedKey) ?? false);
+  runApp(JadavilApp(showOnboarding: showOnboarding));
+}
+
+class JadavilApp extends StatefulWidget {
+  const JadavilApp({super.key, required this.showOnboarding});
+
+  final bool showOnboarding;
+
+  @override
+  State<JadavilApp> createState() => _JadavilAppState();
+}
+
+class _JadavilAppState extends State<JadavilApp> {
+  late bool _showOnboarding = widget.showOnboarding;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Jadavil',
+      theme: buildAppTheme(),
+      debugShowCheckedModeBanner: false,
+      home: _showOnboarding
+          ? Onboarding(onFinish: () => setState(() => _showOnboarding = false))
+          : const Shell(),
+    );
+  }
+}

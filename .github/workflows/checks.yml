@@ -1,0 +1,33 @@
+name: Checks
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: analyze
+            run: flutter analyze --no-fatal-infos lib test
+          - name: calendar
+            run: flutter test --timeout 30s test/hijri_test.dart
+          - name: shell smoke
+            run: flutter test --timeout 30s test/shell_smoke_test.dart
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: ${{ matrix.run }}
+        timeout-minutes: 2
