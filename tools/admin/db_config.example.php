@@ -1,0 +1,25 @@
+<?php
+// Copy to db_config.php on the server (horizons/admin/db_config.php) and
+// fill in. db_config.php is gitignored and shared with Lisanish: add the
+// Jadavil block to the existing file rather than replacing it.
+
+// Database (already present for Lisanish).
+$DB_HOST = 'localhost';
+$DB_USER = '...';
+$DB_PASS = '...';
+$DB_NAME = '...';
+
+// ---- Jadavil -------------------------------------------------------------
+
+// App-level key. The app sends it as X-Api-Key (--dart-define=JADAVIL_API_KEY).
+// Generate: php -r 'echo bin2hex(random_bytes(24)), "\n";'
+$JADAVIL_API_KEY = '';
+
+// Service token for the seed tools (tools/wiki_seed --upload, document parser).
+// Sent as "Authorization: Bearer <token>"; grants admin ops only.
+// Must be 64 hex chars: php -r 'echo bin2hex(random_bytes(32)), "\n";'
+// Store the same value as the JADAVIL_ADMIN_TOKEN repo secret.
+$JADAVIL_SEED_TOKEN = '';
+
+// Signed-in users (users.id) allowed to run admin ops from the app/admin pages.
+$JADAVIL_ADMIN_USER_IDS = [];

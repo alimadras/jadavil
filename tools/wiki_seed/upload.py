@@ -2,7 +2,9 @@
 
 POSTs {op: "submitCandidates", origin, rows: [...]} in batches to
 jadavil_api.php with the app API key and an admin bearer token. The server
-upserts on external_id, so re-sending a batch is harmless.
+upserts on external_id, so re-sending a batch is harmless; rows an admin has
+already reviewed are never overwritten. Bad rows are rejected one by one
+(printed) without failing the batch.
 
 Env:
   JADAVIL_API_URL      default https://msbhorizons.com/horizons/jadavil_api.php
@@ -13,19 +15,29 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 from fetch import Fetcher
 
 DEFAULT_URL = "https://msbhorizons.com/horizons/jadavil_api.php"
 
 
-def upload(rows: list[dict], fetcher: Fetcher, *, batch_size: int = 200) -> dict:
+def upload(rows: list[dict], fetcher: Fetcher | None = None, *, batch_size: int = 200,
+           log=print) -> dict:
+    """Send rows; returns the summed server counters.
+
+    Uses its own online Fetcher (no throttle) unless one is passed, so
+    `scrape.py --offline --upload` works: offline only applies to Wikipedia.
+    """
     url = os.environ.get("JADAVIL_API_URL", DEFAULT_URL)
     key = os.environ.get("JADAVIL_API_KEY")
     token = os.environ.get("JADAVIL_ADMIN_TOKEN")
     if not key or not token:
         raise SystemExit("JADAVIL_API_KEY and JADAVIL_ADMIN_TOKEN must be set to --upload")
-    sent = accepted = 0
+    if fetcher is None or fetcher.offline:
+        fetcher = Fetcher(Path("."), min_interval=0.0)
+    totals = {"sent": 0, "accepted": 0, "rejected": 0, "inserted": 0,
+              "updated": 0, "unchanged": 0, "skipped_reviewed": 0}
     for i in range(0, len(rows), batch_size):
         batch = rows[i:i + batch_size]
         body = json.dumps({"op": "submitCandidates", "origin": "wikipedia_onthisday",
@@ -37,6 +49,11 @@ def upload(rows: list[dict], fetcher: Fetcher, *, batch_size: int = 200) -> dict
         })
         if not res.get("ok"):
             raise SystemExit(f"server rejected batch {i // batch_size}: {res}")
-        sent += len(batch)
-        accepted += int(res.get("accepted", len(batch)))
-    return {"sent": sent, "accepted": accepted}
+        totals["sent"] += len(batch)
+        totals["accepted"] += int(res.get("accepted", 0))
+        totals["rejected"] += int(res.get("rejected_count", 0))
+        for k in ("inserted", "updated", "unchanged", "skipped_reviewed"):
+            totals[k] += int(res.get(k, 0))
+        for r in res.get("rejected", []):
+            log(f"  rejected {r.get('external_id')}: {r.get('error')}")
+    return totals
