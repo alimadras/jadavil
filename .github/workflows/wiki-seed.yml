@@ -34,7 +34,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Restore response cache
-        uses: actions/cache@v4
+        id: restore
+        uses: actions/cache/restore@v4
         with:
           path: tools/wiki_seed/cache
           key: wiki-seed-${{ github.run_id }}
@@ -54,6 +55,12 @@ jobs:
         run: |
           [ -f out/report.json ] || exit 0
           python3 -I -c "import json;r=json.load(open('out/report.json'));t=r['totals'];print('## Wikipedia seed\n');print('| | |\n|---|---|');[print(f'| {k} | {v} |') for k,v in t.items()]" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save response cache (even if the scrape failed)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: tools/wiki_seed/cache
+          key: wiki-seed-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

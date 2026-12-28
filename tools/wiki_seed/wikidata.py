@@ -69,16 +69,34 @@ class WikidataCache:
                 found[q] = json.loads(row[0])
             else:
                 missing.append(q)
-        for i in range(0, len(missing), BATCH):
+        total = len(missing)
+        for i in range(0, total, BATCH):
             chunk = missing[i:i + BATCH]
-            res = self._query(chunk)
+            res = self._query_split(chunk)
             for q in chunk:  # cache misses too, so they are not re-queried
                 ent = res.get(q, {"qid": q})
                 found[q] = ent
                 self.db.execute("INSERT OR REPLACE INTO entity VALUES (?, ?)",
                                 (q, json.dumps(ent, ensure_ascii=False)))
             self.db.commit()
+            done = min(i + BATCH, total)
+            if done % (BATCH * 20) == 0 or done == total:
+                print(f"  wikidata: {done}/{total} entities", flush=True)
         return found
+
+    def _query_split(self, qids: list[str]) -> dict[str, dict]:
+        """Query; on a server timeout, halve the batch and retry each half.
+        A single entity that still fails is skipped (cached as unknown)."""
+        try:
+            return self._query(qids)
+        except Exception as e:  # noqa: BLE001 - timeouts surface as 500/502/RuntimeError
+            if len(qids) == 1:
+                print(f"  wikidata: giving up on {qids[0]}: {e}", flush=True)
+                return {}
+            mid = len(qids) // 2
+            out = self._query_split(qids[:mid])
+            out.update(self._query_split(qids[mid:]))
+            return out
 
     def _query(self, qids: list[str]) -> dict[str, dict]:
         q = _QUERY % " ".join(f"wd:{x}" for x in qids)
