@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅) + read-only cards · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅) + read-only cards · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -62,8 +62,31 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - Responses are cached gzipped in `tools/wiki_seed/cache/` (gitignored). Run it locally with `python3 -I tools/wiki_seed/scrape.py --from MM-DD --to MM-DD`, or from **Actions → Wikipedia seed**, which keeps the cache and uploads the output as an artifact.
 - Dates: feed years are historical (`-44` = 44 BC) and are stored as astronomical `year` plus `display_year`. `jdn`, `western` and `hijri` come from `tools/jadavil_common/hijri.py`, the Python twin of `lib/calendar/hijri.dart`. Both are tested against `test/fixtures/calendar_vectors.json`; **change one, change both, add a vector.**
 - Place resolution order: a linked non-person page with coordinates (the most precise wins); then Wikidata P276/P19/P20; then a country named in the text. If none of these finds a place, the row is marked `needs_location`. Every place and person carries a `confidence` and a `method`.
-- `--upload` POSTs `op: submitCandidates` batches to `jadavil_api.php`, which upserts on `external_id`. The server op does not exist yet (next step of Phase 2).
+- `--upload` POSTs `op: submitCandidates` batches to `jadavil_api.php` (see Server below) with `JADAVIL_API_URL` / `JADAVIL_API_KEY` / `JADAVIL_ADMIN_TOKEN` in the environment. It works with `--offline`, because offline only applies to Wikipedia. It prints the rows the server rejected and sums the server's counters.
 - Tests: `python3 -I -m unittest discover -s tools/wiki_seed/tests -t tools/wiki_seed/tests`. They use the fixtures for 26 December. `isolated mode` drops the script directory from `sys.path`, so entry points and `tests/_path.py` insert `tools/` and `tools/wiki_seed/` themselves.
+
+### Server (`tools/jadavil_api.php`, `tools/admin/_jadavil_*.php`, `tools/jadavil_migrations.sql`)
+- **Deploy layout.** `tools/jadavil_api.php` goes to `horizons/jadavil_api.php` on msbhorizons, next to Lisanish's `api.php`. `tools/admin/_jadavil_*.php` go to `horizons/admin/`, where `.htaccess` denies direct requests to `_*.php`. Run `jadavil_migrations.sql` once; it is idempotent.
+- **Shared tables.** Jadavil shares the database, `users` and `auth_tokens` with Lisanish, so one sign-in works for both apps. Every Jadavil table is prefixed `jdv_`.
+- **Config.** Add the Jadavil block from `tools/admin/db_config.example.php` to the existing gitignored `db_config.php`: `$JADAVIL_API_KEY`, `$JADAVIL_SEED_TOKEN` (64 hex, the same value as the `JADAVIL_ADMIN_TOKEN` repo secret) and `$JADAVIL_ADMIN_USER_IDS`.
+- **Auth.**
+  - `X-Api-Key` is required on every op.
+  - Admin ops (`submitCandidates`, `candidateStats`) also need a bearer token: either the seed token, or the `auth_tokens` token of a user in `$JADAVIL_ADMIN_USER_IDS`.
+  - The responses are 401 for no key or no bearer, and 403 for a bearer that isn't an admin.
+- **Code layout.**
+  - `jadavil_api.php` only does auth, parsing and op dispatch.
+  - Op logic lives in `admin/_jadavil_<area>.php`; candidates are in `_jadavil_candidates.php`.
+  - `_jadavil_db.php` holds `db()`, `fetch_all`/`fetch_one`, `jdv_bind` and `jdv_is_list`.
+  - Keep it **PHP 7.4 compatible**, because the host's version is unknown. CI tests 7.4 and 8.3.
+- **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
+  - Each row is validated on its own. Bad rows come back in `rejected` with an error, and the rest of the batch still lands.
+  - The server recomputes `jdn` and the Hijri date with `_jadavil_calendar.php`, the **third calendar twin**, tested against `calendar_vectors.json`. A row whose numbers disagree is rejected.
+  - A row whose payload is unchanged is a no-op (`payload_hash`).
+  - **A row whose status is not `new` is never overwritten**, so a re-scrape can't undo review work.
+  - The response is `{ok, accepted, inserted, updated, unchanged, skipped_reviewed, rejected_count, rejected[≤50]}`.
+- **Tests.**
+  - `php tools/server_tests/calendar_test.php`.
+  - `python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'` lays out a server-shaped docroot in a temp dir, runs `php -S`, and drives the API with the 26 December fixture rows. It needs a MySQL/MariaDB (`JDV_TEST_DB_*` env) and skips without one unless `JDV_TEST_REQUIRE_DB=1`.
 
 ## Rules carried over from Lisanish (apply as the layers land)
 
@@ -90,14 +113,18 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `tools/wiki_seed/`: Wikipedia on-this-day scraper (`scrape.py`, `fetch.py`, `wikitext.py`, `mapping.py`, `location.py`, `people.py`, `wikidata.py`, `upload.py`, `data/countries.json`).
 - `tools/jadavil_common/hijri.py`: Python port of the calendar module.
 - `test/fixtures/calendar_vectors.json`: shared Dart + Python calendar vectors.
-- `tools/admin/.htaccess`: Basic-auth guard for the future PHP admin pages.
+- `tools/jadavil_api.php`: the server API (auth + op dispatch).
+- `tools/admin/_jadavil_db.php`, `_jadavil_calendar.php`, `_jadavil_candidates.php`: server helpers and op logic. `db_config.example.php` is the config template.
+- `tools/jadavil_migrations.sql`: MySQL schema (`jdv_seed_candidates`, plus `users`/`auth_tokens` if they are missing).
+- `tools/server_tests/`: PHP calendar test + API integration test.
+- `tools/admin/.htaccess`: Basic-auth guard for the PHP admin pages; denies `_*.php` and `db_config.php`.
 - `docs/plan.md`: the approved roadmap (data model, ops, timeline LOD, seed and parser pipelines).
 
 ## Cloud workflow (GitHub + Actions)
 
 The source of truth is `alimadras/jadavil` (private). Work on the repo: clone it, branch, push.
 
-- `.github/workflows/checks.yml` runs `flutter analyze lib test`, `test/hijri_test.dart`, `test/shell_smoke_test.dart` and the Python seed-tool tests on every branch except `main`. Add new test files to it.
+- `.github/workflows/checks.yml` runs `flutter analyze lib test`, `test/hijri_test.dart`, `test/shell_smoke_test.dart`, the Python seed-tool tests and the server job (PHP 7.4 + 8.3 against a MySQL 8 service) on every branch except `main`. Add new test files to it.
 - `.github/workflows/wiki-seed.yml` (manual, inputs `from`/`to`/`wikidata`/`upload`) runs the Wikipedia scraper.
 - `.github/workflows/android-release.yml` runs on push to `main`, `v*` tags or manual dispatch. It builds a release-signed APK with the `JADAVIL_API_KEY` + `GOOGLE_OAUTH_CLIENT_ID` defines.
   - Needs secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` (PKCS12: the key password equals the store password), `JADAVIL_API_KEY` and `GOOGLE_OAUTH_CLIENT_ID`.
