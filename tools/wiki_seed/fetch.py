@@ -21,7 +21,7 @@ FEED_URL = "https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/{mm}/{dd}"
 PARSE_URL = "https://en.wikipedia.org/w/api.php"
 # Generic by default. Wikimedia asks bots to include contact details; set
 # WIKI_USER_AGENT to add your own, e.g. "JadavilSeedBot/1.0 (you@example.org)".
-USER_AGENT = os.environ.get("WIKI_USER_AGENT", "JadavilSeedBot/1.0")
+USER_AGENT = os.environ.get("WIKI_USER_AGENT") or "JadavilSeedBot/1.0"  # empty counts as unset
 
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
