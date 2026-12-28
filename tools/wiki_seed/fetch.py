@@ -93,7 +93,13 @@ class Fetcher:
                     time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else delay)
                     delay *= 2
                     continue
-                raise
+                try:
+                    detail = e.read()[:400].decode("utf-8", "replace")
+                except Exception:  # noqa: BLE001
+                    detail = ""
+                raise RuntimeError(
+                    f"HTTP {e.code} from {url.split('?')[0]} "
+                    f"(User-Agent: {USER_AGENT!r}): {detail.strip()}") from e
             except (urllib.error.URLError, TimeoutError):
                 if attempt < self.retries:
                     time.sleep(delay)
