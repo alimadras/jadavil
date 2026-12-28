@@ -38,6 +38,18 @@ class December26(unittest.TestCase):
         self.assertGreaterEqual(self.stats["selected_merged"], 5)
         self.assertEqual(sum(1 for r in self.rows if r["selected"]), 19)
 
+    def test_selected_blurbs_merge_into_their_events(self):
+        def events(year, needle):
+            return [r for r in self.rows if r["category"] == "event"
+                    and r["date"].get("display_year") == year and needle in r["summary"]]
+        # Reworded front-page blurbs of these must not become second cards.
+        self.assertEqual(len(events(1776, "Continental Army")), 1)
+        self.assertEqual(len(events(1811, "Richmond")), 1)
+        self.assertEqual(len(events(2004, "earthquake")), 1)
+        self.assertTrue(events(1776, "Continental Army")[0]["selected"])
+        # Two different 1943 battles share only "World War II": keep both.
+        self.assertEqual(len(events(1943, "World War II")), 2)
+
     def test_unique_ids(self):
         ids = [r["external_id"] for r in self.rows]
         self.assertEqual(len(ids), len(set(ids)))

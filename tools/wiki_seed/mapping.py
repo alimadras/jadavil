@@ -255,18 +255,32 @@ def _match_line(item: dict, lines: list[WikiLine], used: set[int]) -> WikiLine |
 
 
 def _find_twin(item: dict, events: list[dict]) -> dict | None:
+    """The regular event a front-page "selected" blurb restates, if any.
+
+    Blurbs are reworded, so text similarity alone misses most twins. Same
+    year + at least half the linked pages in common is the real signal. A
+    blurb with a single page must share one that has coordinates (the event
+    itself), so "World War II" alone never merges two different battles.
+    """
     year = item.get("year")
-    titles = {normalize_title(p.get("title") or "") for p in item.get("pages") or []}
+    pages = item.get("pages") or []
+    titles = {normalize_title(p.get("title") or "") for p in pages}
+    located = {normalize_title(p.get("title") or "") for p in pages if p.get("coordinates")}
     text = (item.get("text") or "").lower()
+    best, best_score = None, 0.0
     for r in events:
         if r["date"].get("display_year") != year:
             continue
         other = {normalize_title(p.get("title") or "") for p in r["pages"]}
-        overlap = len(titles & other) / max(1, min(len(titles), len(other)))
+        shared = titles & other
+        overlap = len(shared) / max(1, min(len(titles), len(other)))
         ratio = difflib.SequenceMatcher(None, text, r["summary"].lower()).ratio()
-        if ratio >= 0.7 or (overlap >= 0.5 and ratio >= 0.4):
-            return r
-    return None
+        strong = overlap >= 0.5 and (min(len(titles), len(other)) >= 2 or shared & located)
+        if ratio >= 0.7 or strong:
+            score = overlap + ratio
+            if score > best_score:
+                best, best_score = r, score
+    return best
 
 
 def _relevance(row: dict, sitelinks: int | None = None) -> float:
