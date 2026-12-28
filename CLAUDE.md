@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -16,13 +16,13 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
 
 ### Boot (`lib/main.dart`)
-`async` main: `CalendarService.instance.load()`, then it reads `onboarding_completed_v1` from SharedPreferences to choose between `Onboarding` and `Shell`. Later phases add `AuthService.load()` (in parallel) and an unawaited `SyncService.hydrate()`, the same as in Lisanish.
+`async` main: `CalendarService.instance.load()`, then an unawaited `SyncService.instance.hydrate()` (refreshes cached days), then it reads `onboarding_completed_v1` from SharedPreferences to choose between `Onboarding` and `Shell`. Phase 3 adds `AuthService.load()`.
 
 ### Shell (`lib/pages/shell.dart`)
 - Scaffold and themed AppBar. The AppBar carries a Hijri date pill, which opens `CalendarSettingsPage`, and a `?` icon for the help sheet.
@@ -39,12 +39,35 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `date_format.dart` holds the month names (transliterated + Arabic) and `DatePrecision` (day / month / year / approximate). An approximate date must never be shown as exact.
 - `tools/jadavil_common/hijri.py` is the Python port, used by `tools/wiki_seed` now and `tools/parser` in Phase 7. It must stay **exact**: both sides test against `test/fixtures/calendar_vectors.json`.
 
+### Today page, cache and sync (`lib/pages/today.dart`, `lib/services/dbhelper.dart`, `lib/services/sync_service.dart`)
+- **Today** shows:
+  - the day's `DateBadge`, with ‹ › arrows to step days and *Back to today*;
+  - the Gregorian/Hijri basis toggle;
+  - a caption "Events on D Month, in every year";
+  - category filter chips with counts;
+  - the `EventCard` list (`lib/widgets/event_card.dart`). Tapping a card pushes `EventDetailPage` (`lib/pages/event_detail.dart`).
+- Pull-to-refresh forces a server fetch. If the server can't be reached, cached cards stay and an offline banner appears; with nothing cached, a *Try again* card is shown.
+- **Caching is per day, not a full mirror.** The corpus is about 100k events, so the app never pulls all of it.
+  - `SyncService.loadDay(basis, m, d)` serves from `DBHelper` when the day was fetched less than `dayTtl` (12 h) ago. Otherwise it pages `today` and calls `DBHelper.replaceDay`, which also drops rows the server stopped returning.
+  - The first `today` answer seeds the `refresh` cursor (`refresh_cursor_v1`).
+  - `SyncService.refresh()` runs from `hydrate()` at boot. It applies later changes only to cached events or cached days, and it deletes tombstoned events.
+- **Local schema** (`jadavil.db` v1):
+  - `events` stores the server payload JSON plus the query columns: `greg_m/d`, `hijri_m/d`, `jdn`, `relevance`, `selected`, `category`, `section`, `status`, `updated_at`.
+  - `day_fetches(basis, month, day, fetched_at)` records which days have been fetched.
+  - The payload can grow without a schema bump. `HistEvent.toJson` must round-trip `fromJson`, and a test checks this.
+  - Places and people get their own tables when the Phase 5 timeline filters need them.
+- **The Hijri adjustment applies to *today* only.** `DateBadge(applyAdjust: false)` shows event dates in the plain tabular calendar, which is the one the server matches Hijri days on.
+  - The Hijri basis sends the Hijri month/day of the user's *adjusted* today. So a card's Hijri day always equals the Hijri day shown at the top of the page.
+  - Hijri days have no observances, because those carry no Hijri date.
+- `lib/models/event.dart` holds `HistEvent`, `EventDate`, `Place`, `Person` and `Source`. `Source` keeps the raw fields, because each citation kind has different ones.
+- **Without `--dart-define=JADAVIL_API_KEY`**, the app runs from the cache only (empty on a fresh install). Widget tests call `DBHelper.instance.useMemoryForTest()` (the real DB open does file I/O that hangs under the fake clock) and set `SyncService.instance.apiKeyOverride` + a `MockClient`.
+
 ### CalendarService (`lib/services/calendar_service.dart`)
 - Singleton with two notifiers:
   - `ValueNotifier<HijriCalendar> calendar`, which carries the adjustment.
   - `ValueNotifier<TodayBasis> todayBasis`, which decides whether "this day" matches on the Western or the Hijri day/month.
 - Persisted under `hijri_adjust_days_v1` and `today_basis_v1`.
-- `DateBadge` (`lib/widgets/date_badge.dart`) listens to `calendar`, so a settings change re-renders every date. Always show dates through `DateBadge` or `formatHijri`/`formatWestern`.
+- `DateBadge` (`lib/widgets/date_badge.dart`) listens to `calendar`, so a settings change re-renders every date. Event dates pass `applyAdjust: false` (see Today page). Always show dates through `DateBadge` or `formatHijri`/`formatWestern`.
 
 ### Theming (`lib/theme.dart`)
 - Same palette as Lisanish: deep navy #0B2545 primary, muted gold #C9A24B accent, warm cream #F5F0E3 scaffold, with the linen hatch (`lib/widgets/linen_background.dart`) behind every screen.
@@ -116,7 +139,12 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 
 - `lib/main.dart`: boot + onboarding gate. `JadavilApp` is public so tests can pump it.
 - `lib/pages/shell.dart`: Scaffold, AppBar date pill, Drawer, `IndexedStack`.
-- `lib/pages/today.dart`: today's dual date, basis toggle, and event cards (placeholder until Phase 2).
+- `lib/pages/today.dart`: today's dual date, day stepping, basis toggle, filter chips, event cards.
+- `lib/pages/event_detail.dart`: read-only event detail (both dates, place, people, sources + attribution).
+- `lib/widgets/event_card.dart`: `EventCard`, `YearTag`, `StatusChip`, `Pill`.
+- `lib/models/event.dart`: event payload model.
+- `lib/services/dbhelper.dart`, `lib/services/sync_service.dart`: local cache, HTTP.
+- `test/fixtures/today_12-26.json`: a real `today` answer from the PHP API (used by the model + Today tests).
 - `lib/pages/timeline.dart`: placeholder until Phase 5.
 - `lib/pages/calendar_settings.dart`: Hijri ±day adjustment with live preview.
 - `lib/pages/about.dart`, `lib/pages/onboarding.dart`: static pages.

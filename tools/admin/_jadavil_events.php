@@ -175,7 +175,20 @@ function events_today(array $q, ?array $user): array {
     $stmt = db()->prepare(EVENT_SELECT . " WHERE $whereSql
         ORDER BY e.selected DESC, e.relevance_score DESC, e.id LIMIT ? OFFSET ?");
     jdv_bind($stmt, $types . 'ii', array_merge($vals, [$q['limit'], $q['offset']]));
-    return ['total' => $total, 'events' => event_payloads(fetch_all($stmt))];
+    return ['total' => $total, 'events' => event_payloads(fetch_all($stmt)),
+            'cursor' => jdv_cursor_now()];
+}
+
+/**
+ * A refresh cursor for "now" (minus the lag). A client that starts caching
+ * from a `today` response stores this, so its first refresh only streams
+ * changes made after that point instead of the whole table.
+ */
+function jdv_cursor_now(): string {
+    $stmt = db()->prepare("SELECT DATE_FORMAT(NOW(3) - INTERVAL ? SECOND, '%Y-%m-%d %H:%i:%s.%f') AS c");
+    $lag = jdv_refresh_lag();
+    $stmt->bind_param('i', $lag);
+    return fetch_one($stmt)['c'] . '|0';
 }
 
 function event_by_id(int $id, ?array $user): ?array {

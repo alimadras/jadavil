@@ -1,0 +1,431 @@
+{
+ "ok": true,
+ "total": 6,
+ "cursor": "2026-12-29 01:59:02.499000|0",
+ "events": [
+  {
+   "id": 7,
+   "category": "event",
+   "section": "general",
+   "selected": true,
+   "lang": "en",
+   "title": "The 9.1–9.3 Mw Indian Ocean earthquake shakes northern Sumatra with a maximum Mercalli…",
+   "summary": "The 9.1–9.3 Mw Indian Ocean earthquake shakes northern Sumatra with a maximum Mercalli intensity of IX (Violent). One of the largest observed tsunamis, it affected coastal and partially mainland areas of Thailand, India, Sri Lanka, the Maldives, Malaysia, Myanmar, Bangladesh, and Indonesia; death toll is estimated at 227,898.",
+   "details": "On 26 December 2004, at 07:58:53 local time, a Mw 9.2–9.3 earthquake struck with its epicenter off the west coast of Aceh, in northern Sumatra, Indonesia. The undersea megathrust earthquake, known in the scientific community as the Sumatra–Andaman earthquake, was caused by a rupture along the fault boundary between the Burma plate and the Indian plate, and reached a maximum Mercalli intensity of IX in some areas.",
+   "date": {
+    "year": 2004,
+    "display_year": 2004,
+    "month": 12,
+    "day": 26,
+    "precision": "day",
+    "calendar_origin": "western",
+    "recurring": false,
+    "jdn": 2453366,
+    "hijri": {
+     "y": 1425,
+     "m": 11,
+     "d": 15
+    }
+   },
+   "place": {
+    "id": 7,
+    "name": "2004 Indian Ocean earthquake and tsunami",
+    "name_ar": null,
+    "area": null,
+    "country": "Thailand",
+    "region": "Asia",
+    "lat": 3.316,
+    "lng": 95.854,
+    "precision": "exact",
+    "wikidata": "Q130754"
+   },
+   "needs_location": false,
+   "people": [],
+   "sources": [
+    {
+     "kind": "wikipedia",
+     "title": "December 26",
+     "url": "https://en.wikipedia.org/wiki/December_26",
+     "revision": "1393560891",
+     "license": "CC BY-SA 4.0",
+     "attribution": "From the Wikipedia article \"December 26\", licensed under CC BY-SA 4.0."
+    },
+    {
+     "kind": "wikipedia",
+     "title": "2004 Indian Ocean earthquake and tsunami",
+     "url": "https://en.wikipedia.org/wiki/2004_Indian_Ocean_earthquake_and_tsunami",
+     "revision": "1390645857",
+     "license": "CC BY-SA 4.0"
+    }
+   ],
+   "relevance": 0.9,
+   "witness_count": 0,
+   "status": "pending",
+   "updated_at": "2026-12-29 01:35:40.552000"
+  },
+  {
+   "id": 32,
+   "category": "event",
+   "section": "general",
+   "selected": true,
+   "lang": "en",
+   "title": "A theater fire in Richmond, Virginia kills 72 people, including the Governor of Virginia…",
+   "summary": "A theater fire in Richmond, Virginia kills 72 people, including the Governor of Virginia George William Smith and the president of the First National Bank of Virginia Abraham B. Venable.",
+   "details": "The Richmond Theatre fire occurred in Richmond, Virginia, United States, on Thursday, December 26, 1811. It devastated the Richmond Theatre, located on the north side of Broad Street between what is now Twelfth and College Streets. The fire killed 72 people, including Virginia's governor George William Smith, former U.S. senator Abraham B. Venable, and other government officials in what was the worst urban disaster in U.S. history at the time. The Monumental Church was erected on the site as a memorial to the fire.",
+   "date": {
+    "year": 1811,
+    "display_year": 1811,
+    "month": 12,
+    "day": 26,
+    "precision": "day",
+    "calendar_origin": "western",
+    "recurring": false,
+    "jdn": 2382873,
+    "hijri": {
+     "y": 1226,
+     "m": 12,
+     "d": 11
+    }
+   },
+   "place": {
+    "id": 32,
+    "name": "Richmond Theatre fire",
+    "name_ar": null,
+    "area": null,
+    "country": "United States",
+    "region": "North America",
+    "lat": 37.538902,
+    "lng": -77.429876,
+    "precision": "exact",
+    "wikidata": "Q4368596"
+   },
+   "needs_location": false,
+   "people": [
+    {
+     "id": 10,
+     "name": "George William Smith (politician)",
+     "name_ar": null,
+     "description": "American politician in Virginia (1762–1811)",
+     "wikidata": "Q882137",
+     "wiki_url": "https://en.wikipedia.org/wiki/George_William_Smith_(politician)",
+     "role": null
+    },
+    {
+     "id": 11,
+     "name": "Abraham B. Venable",
+     "name_ar": null,
+     "description": "American politician (1758–1811)",
+     "wikidata": "Q329740",
+     "wiki_url": "https://en.wikipedia.org/wiki/Abraham_B._Venable",
+     "role": null
+    }
+   ],
+   "sources": [
+    {
+     "kind": "wikipedia",
+     "title": "December 26",
+     "url": "https://en.wikipedia.org/wiki/December_26",
+     "revision": "1393560891",
+     "license": "CC BY-SA 4.0",
+     "attribution": "From the Wikipedia article \"December 26\", licensed under CC BY-SA 4.0."
+    },
+    {
+     "kind": "wikipedia",
+     "title": "Richmond Theatre fire",
+     "url": "https://en.wikipedia.org/wiki/Richmond_Theatre_fire",
+     "revision": "1384626993",
+     "license": "CC BY-SA 4.0"
+    },
+    {
+     "kind": "citation:book",
+     "title": "The Richmond Theater Fire: Early America's First Great Disaster",
+     "url": "https://books.google.com/books?id=Th9fDwAAQBAJ",
+     "author": "Baker, Meredith Henne",
+     "publisher": "Louisiana State University Press",
+     "page": "ix, 17, 34",
+     "isbn": "9780807143742",
+     "date": "2012"
+    }
+   ],
+   "relevance": 0.9,
+   "witness_count": 0,
+   "status": "pending",
+   "updated_at": "2026-12-29 01:35:40.798000"
+  },
+  {
+   "id": 37,
+   "category": "event",
+   "section": "general",
+   "selected": true,
+   "lang": "en",
+   "title": "American Revolutionary War: In the Battle of Trenton, the Continental Army under General…",
+   "summary": "American Revolutionary War: In the Battle of Trenton, the Continental Army under General George Washington executes a successful surprise attack and defeats a garrison of Hessian forces serving Great Britain.",
+   "details": "The Battle of Trenton was a short, small but pivotal American Revolutionary War battle on the morning of December 26, 1776, in Trenton, New Jersey. After General George Washington's crossing of the Delaware River north of Trenton the previous night, Washington led the main body of the Continental Army against Hessian auxiliaries garrisoned at Trenton. After a brief battle, almost two-thirds of the Hessian force were captured, with minimal losses to the Americans. The battle significantly boosted the Continental Army's waning morale, and inspired re-enlistments.",
+   "date": {
+    "year": 1776,
+    "display_year": 1776,
+    "month": 12,
+    "day": 26,
+    "precision": "day",
+    "calendar_origin": "western",
+    "recurring": false,
+    "jdn": 2370091,
+    "hijri": {
+     "y": 1190,
+     "m": 11,
+     "d": 16
+    }
+   },
+   "place": {
+    "id": 37,
+    "name": "Battle of Trenton",
+    "name_ar": null,
+    "area": null,
+    "country": "United States",
+    "region": "North America",
+    "lat": 40.225833,
+    "lng": -74.764722,
+    "precision": "exact",
+    "wikidata": "Q653664"
+   },
+   "needs_location": false,
+   "people": [
+    {
+     "id": 14,
+     "name": "George Washington",
+     "name_ar": null,
+     "description": "Founding Father, U.S. president from 1789 to 1797",
+     "wikidata": "Q23",
+     "wiki_url": "https://en.wikipedia.org/wiki/George_Washington",
+     "role": null
+    }
+   ],
+   "sources": [
+    {
+     "kind": "wikipedia",
+     "title": "December 26",
+     "url": "https://en.wikipedia.org/wiki/December_26",
+     "revision": "1393560891",
+     "license": "CC BY-SA 4.0",
+     "attribution": "From the Wikipedia article \"December 26\", licensed under CC BY-SA 4.0."
+    },
+    {
+     "kind": "wikipedia",
+     "title": "Battle of Trenton",
+     "url": "https://en.wikipedia.org/wiki/Battle_of_Trenton",
+     "revision": "1393467112",
+     "license": "CC BY-SA 4.0"
+    },
+    {
+     "kind": "citation:book",
+     "title": "Washington's Crossing",
+     "url": "https://books.google.com/books?id=Oreq1YztDcQC",
+     "author": "Fischer, David Hackett",
+     "publisher": "Oxford University Press",
+     "page": "234–235, 512 fn.27",
+     "isbn": "9780195181593",
+     "date": "2006"
+    }
+   ],
+   "relevance": 0.9,
+   "witness_count": 0,
+   "status": "verified",
+   "updated_at": "2026-12-29 01:35:40.825000"
+  },
+  {
+   "id": 121,
+   "category": "birth",
+   "section": "general",
+   "selected": false,
+   "lang": "en",
+   "title": "Birth of José Ramos-Horta",
+   "summary": "José Ramos-Horta, East Timorese lawyer and politician, 2nd President of East Timor, Nobel Prize laureate",
+   "details": "José Manuel Ramos-Horta is an East Timorese politician who has been the seventh president of Timor-Leste since 2022, having previously been the fourth president from 2007 to 2012. He was a co-recipient of the 1996 Nobel Peace Prize, along with Carlos Filipe Ximenes Belo, for working \"towards a just and peaceful solution to the conflict in East Timor\".",
+   "date": {
+    "year": 1949,
+    "display_year": 1949,
+    "month": 12,
+    "day": 26,
+    "precision": "day",
+    "calendar_origin": "western",
+    "recurring": false,
+    "jdn": 2433277,
+    "hijri": {
+     "y": 1369,
+     "m": 3,
+     "d": 7
+    }
+   },
+   "place": {
+    "id": 121,
+    "name": "Timor-Leste",
+    "name_ar": null,
+    "area": null,
+    "country": "Timor-Leste",
+    "region": "Asia",
+    "lat": -8.966667,
+    "lng": 125.75,
+    "precision": "country",
+    "wikidata": "Q574"
+   },
+   "needs_location": false,
+   "people": [
+    {
+     "id": 98,
+     "name": "José Ramos-Horta",
+     "name_ar": null,
+     "description": "President of East Timor (2007–2012; since 2022)",
+     "wikidata": "Q11665",
+     "wiki_url": "https://en.wikipedia.org/wiki/Jos%C3%A9_Ramos-Horta",
+     "role": "subject"
+    }
+   ],
+   "sources": [
+    {
+     "kind": "wikipedia",
+     "title": "December 26",
+     "url": "https://en.wikipedia.org/wiki/December_26",
+     "revision": "1393560891",
+     "license": "CC BY-SA 4.0",
+     "attribution": "From the Wikipedia article \"December 26\", licensed under CC BY-SA 4.0."
+    },
+    {
+     "kind": "wikipedia",
+     "title": "José Ramos-Horta",
+     "url": "https://en.wikipedia.org/wiki/Jos%C3%A9_Ramos-Horta",
+     "revision": "1393507229",
+     "license": "CC BY-SA 4.0"
+    }
+   ],
+   "relevance": 0.41,
+   "witness_count": 0,
+   "status": "pending",
+   "updated_at": "2026-12-29 01:35:41.258000"
+  },
+  {
+   "id": 319,
+   "category": "observance",
+   "section": "general",
+   "selected": false,
+   "lang": "en",
+   "title": "Boxing Day, except when December 26 is a Sunday",
+   "summary": "Boxing Day, except when December 26 is a Sunday. If it is a Sunday, Boxing Day is transferred to December 27 by Royal Proclamation. (Commonwealth of Nations), and its related observances:\nDay of Good Will (South Africa and Namibia)",
+   "details": "Boxing Day, also known as Offering Day, is a holiday celebrated on 26 December, the day after Christmas Day. Boxing Day was once a day to donate gifts to those in need, but it has evolved to become a part of Christmas festivities. It originated in the United Kingdom and is celebrated in several Commonwealth nations. The attached bank holiday or public holiday may take place on 27 or 28 December if necessary to ensure it falls on a weekday. Boxing Day is usually concurrent with the Christian festival Saint Stephen's Day.",
+   "date": {
+    "year": null,
+    "display_year": null,
+    "month": 12,
+    "day": 26,
+    "precision": "day",
+    "calendar_origin": "western",
+    "recurring": true,
+    "jdn": null,
+    "hijri": null
+   },
+   "place": {
+    "id": 231,
+    "name": "South Africa",
+    "name_ar": null,
+    "area": null,
+    "country": "South Africa",
+    "region": "Africa",
+    "lat": -29,
+    "lng": 24,
+    "precision": "country",
+    "wikidata": "Q258"
+   },
+   "needs_location": false,
+   "people": [],
+   "sources": [
+    {
+     "kind": "wikipedia",
+     "title": "December 26",
+     "url": "https://en.wikipedia.org/wiki/December_26",
+     "revision": "1393560891",
+     "license": "CC BY-SA 4.0",
+     "attribution": "From the Wikipedia article \"December 26\", licensed under CC BY-SA 4.0."
+    },
+    {
+     "kind": "wikipedia",
+     "title": "Boxing Day",
+     "url": "https://en.wikipedia.org/wiki/Boxing_Day",
+     "revision": "1393661528",
+     "license": "CC BY-SA 4.0"
+    }
+   ],
+   "relevance": 0.51,
+   "witness_count": 0,
+   "status": "pending",
+   "updated_at": "2026-12-29 01:35:42.119000"
+  },
+  {
+   "id": 345,
+   "category": "death",
+   "section": "general",
+   "selected": false,
+   "lang": "en",
+   "title": "Death of Dionysius",
+   "summary": "Dionysius, pope of the Catholic Church",
+   "details": "Pope Dionysius was the Bishop of Rome from 22 July 259 to 26 December 268. His pontificate oversaw the transition from Valerian's persecutions to the toleration issued by Gallienus in 260. During this period, he reorganized the Roman church, assigning presbyters to individual parishes.",
+   "date": {
+    "year": 268,
+    "display_year": 268,
+    "month": 12,
+    "day": 26,
+    "precision": "day",
+    "calendar_origin": "western",
+    "recurring": false,
+    "jdn": 1819305,
+    "hijri": {
+     "y": -364,
+     "m": 8,
+     "d": 4
+    }
+   },
+   "place": null,
+   "needs_location": true,
+   "people": [
+    {
+     "id": 307,
+     "name": "Pope Dionysius",
+     "name_ar": null,
+     "description": "Head of the Catholic Church from 259 to 268",
+     "wikidata": "Q131162",
+     "wiki_url": "https://en.wikipedia.org/wiki/Pope_Dionysius",
+     "role": "subject"
+    }
+   ],
+   "sources": [
+    {
+     "kind": "wikipedia",
+     "title": "December 26",
+     "url": "https://en.wikipedia.org/wiki/December_26",
+     "revision": "1393560891",
+     "license": "CC BY-SA 4.0",
+     "attribution": "From the Wikipedia article \"December 26\", licensed under CC BY-SA 4.0."
+    },
+    {
+     "kind": "wikipedia",
+     "title": "Pope Dionysius",
+     "url": "https://en.wikipedia.org/wiki/Pope_Dionysius",
+     "revision": "1393617171",
+     "license": "CC BY-SA 4.0"
+    },
+    {
+     "kind": "citation:book",
+     "title": "Early Egyptian Christianity: From Its Origins to 451 Ce",
+     "url": "https://books.google.com/books?id=tZLD6gBcAR0C&q=Dionysius+26+december+268&pg=PA112",
+     "author": "Griggs, C. Wilfred",
+     "publisher": "BRILL",
+     "page": "112",
+     "isbn": "978-90-04-11926-0",
+     "date": "1 January 2000"
+    }
+   ],
+   "relevance": 0.42,
+   "witness_count": 0,
+   "status": "pending",
+   "updated_at": "2026-12-29 01:35:42.414000"
+  }
+ ]
+}

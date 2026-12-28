@@ -1,0 +1,261 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'package:jadavil/calendar/date_format.dart';
+import 'package:jadavil/models/event.dart';
+import 'package:jadavil/services/sync_service.dart';
+import 'package:jadavil/theme.dart';
+import 'package:jadavil/widgets/date_badge.dart';
+import 'package:jadavil/widgets/event_card.dart';
+import 'package:jadavil/widgets/linen_background.dart';
+
+/// Full, read-only view of one event: both dates, place, people and every
+/// source with its attribution. Shows the cached copy at once and swaps in
+/// the server's when it arrives. Engagement actions land in Phase 3.
+class EventDetailPage extends StatefulWidget {
+  const EventDetailPage({super.key, required this.event});
+
+  final HistEvent event;
+
+  @override
+  State<EventDetailPage> createState() => _EventDetailPageState();
+}
+
+class _EventDetailPageState extends State<EventDetailPage> {
+  late HistEvent _event = widget.event;
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    if (!SyncService.instance.isConfigured) return;
+    final fresh = await SyncService.instance.loadEvent(_event.id);
+    if (!mounted) return;
+    setState(() {
+      if (fresh == null) {
+        _gone = true;
+      } else {
+        _event = fresh;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _event;
+    final extra = e.extraSummary;
+    return Scaffold(
+      appBar: AppBar(title: Text(e.category.label)),
+      body: LinenBackground(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+          children: [
+            if (_gone)
+              const _Notice(
+                icon: Icons.info_outline,
+                text: 'This event has been withdrawn and will disappear on the next sync.',
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                YearTag(date: e.date),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Wrap(spacing: 6, runSpacing: 6, children: [
+                    StatusChip(status: e.status),
+                    if (e.selected)
+                      const Pill(
+                        icon: Icons.star_rounded,
+                        label: 'Featured',
+                        bg: AppColors.pointsBg,
+                        fg: AppColors.pointsFg,
+                      ),
+                  ]),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              e.title,
+              style: const TextStyle(
+                fontSize: 21,
+                height: 1.3,
+                fontWeight: FontWeight.w700,
+                color: AppColors.onSurface,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (e.date.jdn != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: DateBadge(
+                  jdn: e.date.jdn!,
+                  precision: e.date.precision,
+                  applyAdjust: false,
+                ),
+              )
+            else
+              Text(
+                'Every year on ${e.date.day} ${kWesternMonths[e.date.month - 1]}',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w600, color: AppColors.onSurfaceMuted),
+              ),
+            if (extra != null) ...[
+              const SizedBox(height: 14),
+              Text(extra, style: const TextStyle(fontSize: 15, height: 1.4)),
+            ],
+            if (e.details != null && e.details!.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                e.details!,
+                style: const TextStyle(
+                    fontSize: 14, height: 1.45, color: AppColors.onSurfaceMuted),
+              ),
+            ],
+            const _Heading('Where'),
+            if (e.place != null)
+              _PlaceTile(place: e.place!)
+            else
+              const _Notice(
+                icon: Icons.wrong_location_outlined,
+                text: 'No location yet. Adding one will be a contribution you '
+                    'can make once sign-in arrives.',
+              ),
+            if (e.people.isNotEmpty) ...[
+              const _Heading('People'),
+              for (final p in e.people)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.person_outline),
+                  title: Text(p.name),
+                  subtitle: p.description == null ? null : Text(p.description!),
+                  trailing: p.wikiUrl == null
+                      ? null
+                      : IconButton(
+                          tooltip: 'Open on Wikipedia',
+                          icon: const Icon(Icons.open_in_new, size: 20),
+                          onPressed: () => _open(context, p.wikiUrl!),
+                        ),
+                ),
+            ],
+            const _Heading('Sources'),
+            for (final s in e.sources) _SourceTile(source: s),
+            if (e.sources.isEmpty)
+              const Text('No sources recorded.',
+                  style: TextStyle(color: AppColors.onSurfaceMuted)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _open(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  final ok = uri != null &&
+      (uri.scheme == 'https' || uri.scheme == 'http') &&
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Could not open the link')));
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 22, bottom: 6),
+        child: Text(
+          text.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 12,
+            letterSpacing: 1.2,
+            fontWeight: FontWeight.w700,
+            color: AppColors.accent,
+          ),
+        ),
+      );
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.warningBg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.warningBorder.withValues(alpha: 0.5)),
+        ),
+        child: Row(children: [
+          Icon(icon, color: AppColors.warningFg, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+              child: Text(text, style: const TextStyle(color: AppColors.warningFg))),
+        ]),
+      );
+}
+
+class _PlaceTile extends StatelessWidget {
+  const _PlaceTile({required this.place});
+  final Place place;
+
+  static String _coord(double v, String pos, String neg) =>
+      '${v.abs().toStringAsFixed(4)}° ${v >= 0 ? pos : neg}';
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = <String>[
+      if (place.region != null) place.region!,
+      if (place.lat != null && place.lng != null)
+        '${_coord(place.lat!, 'N', 'S')}, ${_coord(place.lng!, 'E', 'W')}',
+      'Precision: ${place.precision}',
+    ];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.place_outlined),
+      title: Text(place.label),
+      subtitle: Text(lines.join('\n')),
+      isThreeLine: lines.length > 1,
+    );
+  }
+}
+
+class _SourceTile extends StatelessWidget {
+  const _SourceTile({required this.source});
+  final Source source;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = source;
+    final sub = [
+      if (s.citationLine != null) s.citationLine!,
+      if (s.attribution != null) s.attribution! else if (s.license != null) 'Licence: ${s.license}',
+    ];
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(s.isWikipedia ? Icons.public : Icons.menu_book_outlined),
+      title: Text(s.title ?? s.kindLabel),
+      subtitle: Text([s.kindLabel, ...sub].join('\n')),
+      isThreeLine: sub.isNotEmpty,
+      trailing: s.url == null
+          ? null
+          : IconButton(
+              tooltip: 'Open source',
+              icon: const Icon(Icons.open_in_new, size: 20),
+              onPressed: () => _open(context, s.url!),
+            ),
+    );
+  }
+}
