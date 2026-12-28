@@ -59,3 +59,8 @@ app.*.map.json
 # Server-side credentials (DB user/pass + JADAVIL_API_KEY). Real values
 # live only on msbhorizons.com; never commit.
 tools/admin/db_config.php
+
+# Wikipedia seed cache + outputs (regenerable; large)
+tools/wiki_seed/cache/
+tools/wiki_seed/out/
+__pycache__/

@@ -1,0 +1,310 @@
+"""Turn one day's feed (+ optional wikitext) into seed_candidates rows.
+
+One row per item. Field names match the server's seed_candidates table and
+the app's events model (docs/plan.md, "Wikipedia on-this-day seed").
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import math
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))      # tools/wiki_seed
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # tools/
+
+from jadavil_common import hijri  # noqa: E402
+import location  # noqa: E402
+from people import looks_like_person  # noqa: E402
+from wikitext import WikiLine, normalize_title  # noqa: E402
+
+FEED_TO_CATEGORY = {
+    "events": "event",
+    "births": "birth",
+    "deaths": "death",
+    "holidays": "observance",
+}
+WIKITEXT_SECTION = {"event": "events", "birth": "births", "death": "deaths",
+                    "observance": "holidays"}
+
+BASE_RELEVANCE = {"event": 0.55, "death": 0.40, "birth": 0.35, "observance": 0.45}
+SELECTED_BOOST = 0.25
+LICENSE = "CC BY-SA 4.0"
+TITLE_MAX = 90
+
+
+def build_day(month: int, day: int, feed: dict,
+              wikitext: dict | None = None,
+              wiki_lines: list[WikiLine] | None = None) -> tuple[list[dict], dict]:
+    """Returns (candidates, stats) for one date page."""
+    page_title = (wikitext or {}).get("title") or f"{_MONTHS[month - 1]} {day}"
+    page_url = "https://en.wikipedia.org/wiki/" + page_title.replace(" ", "_")
+    revid = (wikitext or {}).get("revid")
+    date_source = {
+        "kind": "wikipedia",
+        "title": page_title,
+        "url": page_url,
+        "revision": revid,
+        "license": LICENSE,
+        "attribution": f'From the Wikipedia article "{page_title}", licensed under {LICENSE}.',
+    }
+
+    by_section: dict[str, list[WikiLine]] = {}
+    for ln in wiki_lines or []:
+        by_section.setdefault(ln.section, []).append(ln)
+    used_lines: set[int] = set()
+
+    rows: list[dict] = []
+    for sec, category in FEED_TO_CATEGORY.items():
+        for item in feed.get(sec) or []:
+            line = _match_line(item, by_section.get(WIKITEXT_SECTION[category], []), used_lines)
+            row = _row(month, day, category, item, line, date_source)
+            if row:
+                rows.append(row)
+
+    selected_dupes = 0
+    events = [r for r in rows if r["category"] == "event"]
+    for item in feed.get("selected") or []:
+        twin = _find_twin(item, [e for e in events if not e["selected"]])
+        if twin is not None:
+            twin["selected"] = True
+            twin["relevance_baseline"] = _relevance(twin)
+            selected_dupes += 1
+            continue
+        line = _match_line(item, by_section.get("events", []), used_lines)
+        row = _row(month, day, "event", item, line, date_source)
+        if row:
+            row["selected"] = True
+            row["relevance_baseline"] = _relevance(row)
+            rows.append(row)
+
+    stats = {
+        "date": f"{month:02d}-{day:02d}",
+        "feed": {s: len(feed.get(s) or []) for s in ("selected", *FEED_TO_CATEGORY)},
+        "wikitext": {s: len(v) for s, v in by_section.items()} if wiki_lines is not None else None,
+        "selected_merged": selected_dupes,
+        "candidates": len(rows),
+        "with_citation": sum(1 for r in rows if any(s["kind"].startswith("citation") for s in r["sources"])),
+        "needs_location": sum(1 for r in rows if r["needs_location"]),
+        "invalid_dates": sum(1 for r in rows if r.get("date_error")),
+    }
+    return rows, stats
+
+
+# --- one row -------------------------------------------------------------------
+
+def _row(month: int, day: int, category: str, item: dict,
+         line: WikiLine | None, date_source: dict) -> dict | None:
+    text = (item.get("text") or "").strip()
+    if not text:
+        return None
+    pages = item.get("pages") or []
+    year = item.get("year")
+    recurring = category == "observance"
+
+    date: dict = {"calendar_origin": "western", "month": month, "day": day,
+                  "precision": "day", "recurring": recurring}
+    date_error = None
+    if not recurring and year is None:
+        date_error = "item has no year"
+    elif not recurring:
+        date["display_year"] = int(year)
+        astro = hijri.historical_to_astronomical(int(year)) if int(year) != 0 else None
+        date["year"] = astro
+        if astro is None:
+            date_error = "year 0 does not exist in historical numbering"
+        elif hijri.is_valid_western(astro, month, day):
+            jdn = hijri.western_to_jdn(astro, month, day)
+            h = hijri.jdn_to_hijri(jdn)
+            date["jdn"] = jdn
+            date["western"] = {"y": astro, "m": month, "d": day}
+            date["hijri"] = {"y": h.year, "m": h.month, "d": h.day}
+        else:
+            date_error = f"{year}-{month:02d}-{day:02d} is not a valid date"
+
+    title, summary = _title_summary(category, text)
+    people = _people(category, pages)
+    place = location.resolve(text, [p for p in pages if not _is_subject(category, p, pages)])
+    if place is None and category == "observance":
+        # "Boxing Day ... (Commonwealth of Nations)": the region is the text.
+        found = location.find_country_in_text(text)
+        if found:
+            place = location.place_from_country(found[0], found[1], "text_country")
+
+    sources = [dict(date_source)]
+    main = _main_page(category, pages, text)
+    if main and main.get("url"):
+        sources.append({
+            "kind": "wikipedia",
+            "title": (main.get("normalizedtitle") or main.get("title") or "").replace("_", " "),
+            "url": main["url"],
+            "revision": main.get("revision"),
+            "license": LICENSE,
+        })
+    if line:
+        sources += [c.as_source() for c in line.citations]
+
+    row = {
+        "external_id": _external_id(month, day, category, year, text),
+        "origin": "wikipedia_onthisday",
+        "category": category,
+        "section": "general",
+        "selected": False,
+        "lang": "en",
+        "title": title,
+        "summary": summary,
+        "details": (main or {}).get("extract") or None,
+        "date": date,
+        "people": people,
+        "place": place,
+        "needs_location": place is None and category != "observance",
+        "sources": sources,
+        "pages": [
+            {"title": p.get("title"), "wikidata": p.get("wikibase_item"),
+             "description": p.get("description"), "coordinates": p.get("coordinates")}
+            for p in pages
+        ],
+        "wikitext_matched": line is not None,
+    }
+    if date_error:
+        row["date_error"] = date_error
+    row["dedupe_key"] = _dedupe_key(row)
+    row["relevance_baseline"] = _relevance(row)
+    row["confidence"] = _confidence(row)
+    return row
+
+
+def _title_summary(category: str, text: str) -> tuple[str, str]:
+    if category in ("birth", "death"):
+        name = text.split(",", 1)[0].strip()
+        verb = "Birth" if category == "birth" else "Death"
+        return _clip(f"{verb} of {name}"), text
+    if category == "observance":
+        first = text.split("\n", 1)[0]
+        first = re.sub(r"\s*\([^)]*\)\s*$", "", first.split(", and its related")[0])
+        return _clip(first.split(". ")[0]), text
+    return _clip(text), text
+
+
+def _clip(s: str) -> str:
+    s = s.strip().rstrip(".")
+    if len(s) <= TITLE_MAX:
+        return s
+    cut = s[:TITLE_MAX].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "…"
+
+
+def _is_subject(category: str, page: dict, pages: list[dict]) -> bool:
+    return category in ("birth", "death") and bool(pages) and page is pages[0]
+
+
+def _people(category: str, pages: list[dict]) -> list[dict]:
+    out = []
+    for i, p in enumerate(pages):
+        subject = category in ("birth", "death") and i == 0
+        if not subject and not looks_like_person(p.get("description")):
+            continue
+        out.append({
+            "name": (p.get("normalizedtitle") or p.get("title") or "").replace("_", " "),
+            "wikidata": p.get("wikibase_item"),
+            "description": p.get("description"),
+            "wiki_url": p.get("url"),
+            "role": "subject" if subject else None,
+            "confidence": 0.95 if subject else 0.6,
+            "method": "subject" if subject else "description",
+        })
+    return out
+
+
+def _main_page(category: str, pages: list[dict], text: str) -> dict | None:
+    """The page that best stands for the item itself."""
+    if not pages:
+        return None
+    if category in ("birth", "death"):
+        return pages[0]
+    # Prefer a page that is about an event (coordinates, not a person/country).
+    for p in pages:
+        if p.get("coordinates") and not looks_like_person(p.get("description")) \
+                and location.precision_from_description(p.get("description")) == "exact":
+            return p
+    for p in pages:
+        if not looks_like_person(p.get("description")) and not location.country_record(
+                (p.get("normalizedtitle") or "").strip()):
+            return p
+    return pages[0]
+
+
+# --- matching + scoring ----------------------------------------------------
+
+def _match_line(item: dict, lines: list[WikiLine], used: set[int]) -> WikiLine | None:
+    text = item.get("text") or ""
+    year = item.get("year")
+    best, best_score = None, 0.0
+    for ln in lines:
+        if id(ln) in used or (year is not None and ln.year != year):
+            continue
+        score = difflib.SequenceMatcher(None, ln.text.lower(), text.lower()).ratio()
+        if score > best_score:
+            best, best_score = ln, score
+    if best is not None and best_score >= 0.6:
+        used.add(id(best))
+        return best
+    return None
+
+
+def _find_twin(item: dict, events: list[dict]) -> dict | None:
+    year = item.get("year")
+    titles = {normalize_title(p.get("title") or "") for p in item.get("pages") or []}
+    text = (item.get("text") or "").lower()
+    for r in events:
+        if r["date"].get("display_year") != year:
+            continue
+        other = {normalize_title(p.get("title") or "") for p in r["pages"]}
+        overlap = len(titles & other) / max(1, min(len(titles), len(other)))
+        ratio = difflib.SequenceMatcher(None, text, r["summary"].lower()).ratio()
+        if ratio >= 0.7 or (overlap >= 0.5 and ratio >= 0.4):
+            return r
+    return None
+
+
+def _relevance(row: dict, sitelinks: int | None = None) -> float:
+    score = BASE_RELEVANCE[row["category"]]
+    if row.get("selected"):
+        score += SELECTED_BOOST
+    if sitelinks is not None:
+        score += 0.2 * min(1.0, math.log1p(sitelinks) / math.log1p(250))
+    else:
+        score += 0.02 * min(5, len(row.get("pages") or []))
+    return round(min(1.0, score), 3)
+
+
+def _confidence(row: dict) -> float:
+    date_c = 0.95 if not row.get("date_error") else 0.1
+    place_c = (row.get("place") or {}).get("confidence", 0.0 if row["needs_location"] else 0.5)
+    cited = any(s["kind"].startswith("citation") for s in row["sources"])
+    return round(0.5 * date_c + 0.3 * place_c + 0.2 * (1.0 if cited else 0.5), 3)
+
+
+def rescore(row: dict, sitelinks: int | None = None) -> None:
+    """Recompute derived scores after enrichment changed people/place."""
+    row["needs_location"] = row.get("place") is None and row["category"] != "observance"
+    row["relevance_baseline"] = _relevance(row, sitelinks)
+    row["confidence"] = _confidence(row)
+
+
+def _external_id(month: int, day: int, category: str, year, text: str) -> str:
+    h = hashlib.sha1(f"{year}|{text}".encode("utf-8")).hexdigest()[:12]
+    return f"wiki:{month:02d}-{day:02d}:{category}:{h}"
+
+
+def _dedupe_key(row: dict) -> str:
+    d = row["date"]
+    anchor = d.get("jdn") if d.get("jdn") is not None else f"r{d['month']:02d}{d['day']:02d}"
+    norm = re.sub(r"[^a-z0-9]+", "", row["title"].lower())[:60]
+    return f"{anchor}:{norm}"
+
+
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+           "August", "September", "October", "November", "December"]

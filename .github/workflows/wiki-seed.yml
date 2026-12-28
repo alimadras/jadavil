@@ -1,0 +1,62 @@
+name: Wikipedia seed
+
+# Manual: scrape Wikipedia "on this day" pages into seed candidates.
+# Responses are cached between runs (actions/cache), so a re-run only fetches
+# what is missing. Output: candidates.jsonl + report.json as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'First date, MM-DD'
+        default: '12-26'
+      to:
+        description: 'Last date, MM-DD (inclusive)'
+        default: '12-26'
+      wikidata:
+        description: 'Enrich people/places/relevance from Wikidata'
+        type: boolean
+        default: false
+      upload:
+        description: 'Send candidates to jadavil_api.php (needs the server op)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore response cache
+        uses: actions/cache@v4
+        with:
+          path: tools/wiki_seed/cache
+          key: wiki-seed-${{ github.run_id }}
+          restore-keys: wiki-seed-
+      - name: Scrape
+        env:
+          WIKI_USER_AGENT: ${{ vars.WIKI_USER_AGENT }}
+          JADAVIL_API_KEY: ${{ secrets.JADAVIL_API_KEY }}
+          JADAVIL_ADMIN_TOKEN: ${{ secrets.JADAVIL_ADMIN_TOKEN }}
+        run: |
+          args="--from ${{ inputs.from }} --to ${{ inputs.to }} --out out"
+          [ "${{ inputs.wikidata }}" = "true" ] && args="$args --wikidata"
+          [ "${{ inputs.upload }}" = "true" ] && args="$args --upload"
+          python3 -I tools/wiki_seed/scrape.py $args
+      - name: Summary
+        if: always()
+        run: |
+          [ -f out/report.json ] || exit 0
+          python3 -I -c "import json;r=json.load(open('out/report.json'));t=r['totals'];print('## Wikipedia seed\n');print('| | |\n|---|---|');[print(f'| {k} | {v} |') for k,v in t.items()]" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wiki-seed-${{ inputs.from }}-to-${{ inputs.to }}
+          path: out/
+          retention-days: 30

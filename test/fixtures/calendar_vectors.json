@@ -1,0 +1,21 @@
+{
+  "_comment": "Shared calendar test vectors. Read by test/hijri_test.dart AND tools/wiki_seed/tests/test_hijri.py so the Dart app and the Python seed tools can never drift. Western dates: Julian before 1582-10-15, Gregorian after; astronomical years (1 BCE = 0).",
+  "western": [
+    {"y": 2000, "m": 1, "d": 1, "jdn": 2451545},
+    {"y": 2024, "m": 4, "d": 9, "jdn": 2460410},
+    {"y": 2024, "m": 7, "d": 7, "jdn": 2460499},
+    {"y": 1582, "m": 10, "d": 4, "jdn": 2299160},
+    {"y": 1582, "m": 10, "d": 15, "jdn": 2299161},
+    {"y": 1776, "m": 12, "d": 26, "jdn": 2370091},
+    {"y": 622, "m": 7, "d": 15, "jdn": 1948439},
+    {"y": 622, "m": 7, "d": 16, "jdn": 1948440},
+    {"y": -43, "m": 3, "d": 15, "jdn": 1705426}
+  ],
+  "hijri_misri": [
+    {"y": 1, "m": 1, "d": 1, "jdn": 1948439},
+    {"y": 1445, "m": 10, "d": 1, "jdn": 2460410},
+    {"y": 1446, "m": 1, "d": 1, "jdn": 2460499},
+    {"y": 1190, "m": 11, "d": 16, "jdn": 2370091},
+    {"y": -685, "m": 3, "d": 25, "jdn": 1705426}
+  ]
+}

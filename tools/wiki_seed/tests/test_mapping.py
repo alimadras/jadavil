@@ -1,0 +1,166 @@
+import json
+import unittest
+
+from _path import FIXTURES
+
+import location
+import mapping
+from people import looks_like_person
+from wikitext import parse_date_page
+
+
+def load(name):
+    with open(FIXTURES / name, encoding="utf-8") as f:
+        return json.load(f)
+
+
+class December26(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.feed = load("feed_12-26.json")
+        cls.wt = load("wikitext_12-26.json")
+        cls.rows, cls.stats = mapping.build_day(
+            12, 26, cls.feed, cls.wt, parse_date_page(cls.wt["wikitext"]))
+
+    def find(self, category, year, needle):
+        return next(r for r in self.rows if r["category"] == category
+                    and r["date"].get("display_year") == year and needle in r["summary"])
+
+    def test_counts(self):
+        by = {}
+        for r in self.rows:
+            by[r["category"]] = by.get(r["category"], 0) + 1
+        extra_selected = 19 - self.stats["selected_merged"]
+        self.assertEqual(by["event"], 53 + extra_selected)
+        self.assertEqual(by["birth"], 206)
+        self.assertEqual(by["death"], 121)
+        self.assertEqual(by["observance"], 19)
+        self.assertGreaterEqual(self.stats["selected_merged"], 5)
+        self.assertEqual(sum(1 for r in self.rows if r["selected"]), 19)
+
+    def test_unique_ids(self):
+        ids = [r["external_id"] for r in self.rows]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_trenton(self):
+        r = self.find("event", 1776, "Battle of Trenton")
+        d = r["date"]
+        self.assertEqual(d["jdn"], 2370091)
+        self.assertEqual(d["western"], {"y": 1776, "m": 12, "d": 26})
+        self.assertEqual(d["hijri"], {"y": 1190, "m": 11, "d": 16})
+        self.assertEqual(r["place"]["name"], "Battle of Trenton")
+        self.assertEqual(r["place"]["precision"], "exact")
+        self.assertAlmostEqual(r["place"]["lat"], 40.2258, places=3)
+        self.assertFalse(r["needs_location"])
+        names = [p["name"] for p in r["people"]]
+        self.assertIn("George Washington", names)
+        self.assertNotIn("Continental Army", names)
+        kinds = [s["kind"] for s in r["sources"]]
+        self.assertEqual(kinds[0], "wikipedia")
+        self.assertEqual(r["sources"][0]["revision"], self.wt["revid"])
+        self.assertIn("CC BY-SA", r["sources"][0]["license"])
+        self.assertIn("Washington's Crossing", [s.get("title") for s in r["sources"]])
+
+    def test_battle_beats_city(self):
+        r = self.find("event", 1862, "Chickasaw Bayou")
+        self.assertEqual(r["place"]["name"], "Battle of Chickasaw Bayou")
+        self.assertIn("William Tecumseh Sherman", [p["name"] for p in r["people"]])
+
+    def test_city_gets_country_from_description(self):
+        r = self.find("event", 1811, "Richmond")
+        self.assertEqual(r["place"]["country"], "United States")
+        self.assertEqual(r["place"]["region"], "North America")
+
+    def test_births_and_deaths(self):
+        b = next(r for r in self.rows if r["category"] == "birth")
+        self.assertTrue(b["title"].startswith("Birth of "))
+        self.assertEqual(b["people"][0]["role"], "subject")
+        d = next(r for r in self.rows if r["category"] == "death" and r["date"]["display_year"] == 2025)
+        self.assertEqual(d["title"], "Death of Jean-Louis Gasset")
+
+    def test_observances_are_recurring(self):
+        obs = [r for r in self.rows if r["category"] == "observance"]
+        self.assertTrue(all(r["date"]["recurring"] and "jdn" not in r["date"] for r in obs))
+        self.assertFalse(any(r["needs_location"] for r in obs))
+        wren = next(r for r in obs if r["title"].startswith("Wren Day"))
+        # Ireland (island) vs Isle of Man (more precise): either way, Europe.
+        self.assertEqual(wren["place"]["region"], "Europe")
+
+    def test_scores_in_range(self):
+        for r in self.rows:
+            self.assertGreaterEqual(r["relevance_baseline"], 0.0)
+            self.assertLessEqual(r["relevance_baseline"], 1.0)
+            self.assertGreaterEqual(r["confidence"], 0.0)
+            self.assertLessEqual(r["confidence"], 1.0)
+        sel = [r["relevance_baseline"] for r in self.rows if r["selected"]]
+        births = [r["relevance_baseline"] for r in self.rows if r["category"] == "birth"]
+        self.assertGreater(min(sel), max(births))
+
+    def test_most_items_cited_or_located(self):
+        events = [r for r in self.rows if r["category"] == "event"]
+        located = sum(1 for r in events if r["place"])
+        self.assertGreater(located / len(events), 0.5)
+        self.assertGreater(self.stats["with_citation"], 40)
+
+
+class Synthetic(unittest.TestCase):
+    def test_bce_item(self):
+        feed = {"events": [{"text": "The assassination of Julius Caesar in Rome.", "year": -44,
+                            "pages": []}]}
+        rows, _ = mapping.build_day(3, 15, feed)
+        d = rows[0]["date"]
+        self.assertEqual((d["display_year"], d["year"], d["jdn"]), (-44, -43, 1705426))
+        self.assertEqual(d["hijri"], {"y": -685, "m": 3, "d": 25})
+
+    def test_invalid_feb_29(self):
+        feed = {"births": [{"text": "Someone, writer", "year": 1900, "pages": []}]}
+        rows, stats = mapping.build_day(2, 29, feed)
+        self.assertIn("date_error", rows[0])
+        self.assertEqual(stats["invalid_dates"], 1)
+
+    def test_country_fallback_and_demonym(self):
+        feed = {"events": [
+            {"text": "Russian forces hold French forces at the river.", "year": 1806, "pages": []},
+            {"text": "A treaty is signed in Egypt.", "year": 1900, "pages": []},
+            {"text": "Something happens somewhere.", "year": 1901, "pages": []},
+        ]}
+        rows, _ = mapping.build_day(12, 26, feed)
+        self.assertEqual(rows[0]["place"]["country"], "Russia")
+        self.assertEqual(rows[0]["place"]["method"], "text_country")
+        self.assertEqual(rows[1]["place"]["country"], "Egypt")
+        self.assertGreater(rows[1]["place"]["confidence"], rows[0]["place"]["confidence"])
+        self.assertIsNone(rows[2]["place"])
+        self.assertTrue(rows[2]["needs_location"])
+
+
+class Heuristics(unittest.TestCase):
+    def test_people(self):
+        yes = ["American politician (1732–1799)", "French footballer (born 2005)",
+               "Founding Father, U.S. president from 1789 to 1797",
+               "United States Army general (1820–1891)", "Sikh guru"]
+        no = ["Army of the United States (1775–1784)", "1775–1783 conflict in North America",
+              "Country in West Asia", "Sovereign state in Western Europe (1707–1801)",
+              "City in Minnesota, United States", "", None]
+        for d in yes:
+            self.assertTrue(looks_like_person(d), d)
+        for d in no:
+            self.assertFalse(looks_like_person(d), d)
+
+    def test_precision(self):
+        cases = {
+            "Country in West Asia": "country",
+            "Partially recognised state in the Horn of Africa": "country",
+            "City in Virginia, United States": "city",
+            "U.S. state": "region",
+            "Battle of the American Revolutionary War (December 26, 1776)": "exact",
+        }
+        for desc, want in cases.items():
+            self.assertEqual(location.precision_from_description(desc), want, desc)
+
+    def test_aliases(self):
+        self.assertEqual(location.country_record("China")["name"], "People's Republic of China")
+        self.assertEqual(location.find_country_in_text("born in South Korea")[0]["name"], "South Korea")
+
+
+if __name__ == "__main__":
+    unittest.main()

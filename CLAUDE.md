@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed + read-only cards · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅) + read-only cards · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -37,7 +37,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - Hijri uses the **tabular Misri / Fatimid calendar**: leap years 2,5,8,10,13,16,19,21,24,27,29 of the 30-year cycle, with the astronomical (Thursday, JDN 1948439) epoch. This matches the Dawoodi Bohra calendar: 1 Shawwal 1445 = 9 Apr 2024, 1 Muharram 1446 = 7 Jul 2024. `HijriCalendar` also offers the other leap patterns and the civil epoch, but the app uses `HijriCalendar.misri` with the user's `adjustDays` (±2).
 - Year ≤ 0 means before the Hijra; `formatHijri` shows it as `N BH`.
 - `date_format.dart` holds the month names (transliterated + Arabic) and `DatePrecision` (day / month / year / approximate). An approximate date must never be shown as exact.
-- `tools/parser/hijri.py` (Phase 7) and `tools/wiki_seed` (Phase 2) must port this module **exactly** and share the vectors in `test/hijri_test.dart`.
+- `tools/jadavil_common/hijri.py` is the Python port, used by `tools/wiki_seed` now and `tools/parser` in Phase 7. It must stay **exact**: both sides test against `test/fixtures/calendar_vectors.json`.
 
 ### CalendarService (`lib/services/calendar_service.dart`)
 - Singleton with two notifiers:
@@ -53,6 +53,17 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 
 ### Onboarding + help
 `lib/pages/onboarding.dart` (copied from Lisanish) and `lib/widgets/help_sheet.dart` both render from `kOnboardingSlides` in `lib/data/onboarding_slides.dart`. Edit the copy in that one place.
+
+### Wikipedia seed (`tools/wiki_seed/`, see its README)
+- Stdlib-only Python. It turns the 366 Wikipedia date pages into `seed_candidates` rows (`candidates.jsonl`) and writes a `report.json`. It reads three sources:
+  - the on-this-day REST feed, for the items, linked pages and coordinates;
+  - the date page wikitext, for each item's own `<ref>` citations and the revision id used in the CC BY-SA attribution;
+  - optionally (`--wikidata`) SPARQL, for whether a page is a person, birth/death places, event locations, countries, continents and sitelinks.
+- Responses are cached gzipped in `tools/wiki_seed/cache/` (gitignored). Run it locally with `python3 -I tools/wiki_seed/scrape.py --from MM-DD --to MM-DD`, or from **Actions → Wikipedia seed**, which keeps the cache and uploads the output as an artifact.
+- Dates: feed years are historical (`-44` = 44 BC) and are stored as astronomical `year` plus `display_year`. `jdn`, `western` and `hijri` come from `tools/jadavil_common/hijri.py`, the Python twin of `lib/calendar/hijri.dart`. Both are tested against `test/fixtures/calendar_vectors.json`; **change one, change both, add a vector.**
+- Place resolution order: a linked non-person page with coordinates (the most precise wins); then Wikidata P276/P19/P20; then a country named in the text. If none of these finds a place, the row is marked `needs_location`. Every place and person carries a `confidence` and a `method`.
+- `--upload` POSTs `op: submitCandidates` batches to `jadavil_api.php`, which upserts on `external_id`. The server op does not exist yet (next step of Phase 2).
+- Tests: `python3 -I -m unittest discover -s tools/wiki_seed/tests -t tools/wiki_seed/tests`. They use the fixtures for 26 December. `isolated mode` drops the script directory from `sys.path`, so entry points and `tests/_path.py` insert `tools/` and `tools/wiki_seed/` themselves.
 
 ## Rules carried over from Lisanish (apply as the layers land)
 
@@ -76,6 +87,9 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/services/calendar_service.dart`: calendar prefs.
 - `lib/widgets/date_badge.dart`, `linen_background.dart`, `help_sheet.dart`.
 - `tools/generate_icon.py`: branding source generator.
+- `tools/wiki_seed/`: Wikipedia on-this-day scraper (`scrape.py`, `fetch.py`, `wikitext.py`, `mapping.py`, `location.py`, `people.py`, `wikidata.py`, `upload.py`, `data/countries.json`).
+- `tools/jadavil_common/hijri.py`: Python port of the calendar module.
+- `test/fixtures/calendar_vectors.json`: shared Dart + Python calendar vectors.
 - `tools/admin/.htaccess`: Basic-auth guard for the future PHP admin pages.
 - `docs/plan.md`: the approved roadmap (data model, ops, timeline LOD, seed and parser pipelines).
 
@@ -83,7 +97,8 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 
 The source of truth is `alimadras/jadavil` (private). Work on the repo: clone it, branch, push.
 
-- `.github/workflows/checks.yml` runs `flutter analyze lib test` plus `test/hijri_test.dart` and `test/shell_smoke_test.dart` on every branch except `main`. Add new test files to its matrix.
+- `.github/workflows/checks.yml` runs `flutter analyze lib test`, `test/hijri_test.dart`, `test/shell_smoke_test.dart` and the Python seed-tool tests on every branch except `main`. Add new test files to it.
+- `.github/workflows/wiki-seed.yml` (manual, inputs `from`/`to`/`wikidata`/`upload`) runs the Wikipedia scraper.
 - `.github/workflows/android-release.yml` runs on push to `main`, `v*` tags or manual dispatch. It builds a release-signed APK with the `JADAVIL_API_KEY` + `GOOGLE_OAUTH_CLIENT_ID` defines.
   - Needs secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` (PKCS12: the key password equals the store password), `JADAVIL_API_KEY` and `GOOGLE_OAUTH_CLIENT_ID`.
   - Without `KEYSTORE_BASE64` the decode step is skipped and the APK is debug-signed (`android/app/build.gradle.kts` checks `KEYSTORE_PATH`).

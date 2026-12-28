@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
@@ -81,6 +84,32 @@ void main() {
       final j = gregorianToJdn(2024, 7, 7);
       expect(plus1.fromJdn(j), const HijriDate(1446, 1, 2));
       expect(plus1.toJdn(1446, 1, 2), j);
+    });
+  });
+
+  group('shared vectors (test/fixtures/calendar_vectors.json)', () {
+    final vectors = jsonDecode(
+            File('test/fixtures/calendar_vectors.json').readAsStringSync())
+        as Map<String, dynamic>;
+
+    test('western', () {
+      for (final v in (vectors['western'] as List).cast<Map>()) {
+        final jdn = v['jdn'] as int;
+        expect(westernToJdn(v['y'] as int, v['m'] as int, v['d'] as int), jdn,
+            reason: '$v');
+        expect(jdnToWestern(jdn),
+            WesternDate(v['y'] as int, v['m'] as int, v['d'] as int));
+      }
+    });
+
+    test('hijri misri', () {
+      for (final v in (vectors['hijri_misri'] as List).cast<Map>()) {
+        final jdn = v['jdn'] as int;
+        expect(cal.toJdn(v['y'] as int, v['m'] as int, v['d'] as int), jdn,
+            reason: '$v');
+        expect(cal.fromJdn(jdn),
+            HijriDate(v['y'] as int, v['m'] as int, v['d'] as int));
+      }
     });
   });
 

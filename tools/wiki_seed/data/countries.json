@@ -1,0 +1,1970 @@
+[
+  {
+    "qid": "Q889",
+    "name": "Afghanistan",
+    "iso": "AF",
+    "lat": 33.0,
+    "lng": 66.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q222",
+    "name": "Albania",
+    "iso": "AL",
+    "lat": 41.0,
+    "lng": 20.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q262",
+    "name": "Algeria",
+    "iso": "DZ",
+    "lat": 28.0,
+    "lng": 1.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q228",
+    "name": "Andorra",
+    "iso": "AD",
+    "lat": 42.5425,
+    "lng": 1.6,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q916",
+    "name": "Angola",
+    "iso": "AO",
+    "lat": -12.35,
+    "lng": 17.35,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q781",
+    "name": "Antigua and Barbuda",
+    "iso": "AG",
+    "lat": 17.116666666,
+    "lng": -61.85,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q414",
+    "name": "Argentina",
+    "iso": "AR",
+    "lat": -34.0,
+    "lng": -64.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q399",
+    "name": "Armenia",
+    "iso": "AM",
+    "lat": 40.383333,
+    "lng": 44.95,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q408",
+    "name": "Australia",
+    "iso": "AU",
+    "lat": -25.0,
+    "lng": 133.0,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q40",
+    "name": "Austria",
+    "iso": "AT",
+    "lat": 48.0,
+    "lng": 14.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q227",
+    "name": "Azerbaijan",
+    "iso": "AZ",
+    "lat": 40.3,
+    "lng": 47.7,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q398",
+    "name": "Bahrain",
+    "iso": "BH",
+    "lat": 26.0675,
+    "lng": 50.551111,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q902",
+    "name": "Bangladesh",
+    "iso": "BD",
+    "lat": 24.016666666,
+    "lng": 89.866666666,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q244",
+    "name": "Barbados",
+    "iso": "BB",
+    "lat": 13.17,
+    "lng": -59.5525,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q184",
+    "name": "Belarus",
+    "iso": "BY",
+    "lat": 53.528333333,
+    "lng": 28.046666666,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q31",
+    "name": "Belgium",
+    "iso": "BE",
+    "lat": 50.641111111,
+    "lng": 4.668055555,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q242",
+    "name": "Belize",
+    "iso": "BZ",
+    "lat": 17.066666666,
+    "lng": -88.7,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q962",
+    "name": "Benin",
+    "iso": "BJ",
+    "lat": 8.833333333,
+    "lng": 2.183333333,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q917",
+    "name": "Bhutan",
+    "iso": "BT",
+    "lat": 27.45,
+    "lng": 90.5,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q750",
+    "name": "Bolivia",
+    "iso": "BO",
+    "lat": -17.056869611,
+    "lng": -64.991228611,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q225",
+    "name": "Bosnia and Herzegovina",
+    "iso": "BA",
+    "lat": 44.0,
+    "lng": 18.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q963",
+    "name": "Botswana",
+    "iso": "BW",
+    "lat": -22.2,
+    "lng": 23.7,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q155",
+    "name": "Brazil",
+    "iso": "BR",
+    "lat": -14.0,
+    "lng": -53.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q921",
+    "name": "Brunei",
+    "iso": "BN",
+    "lat": 4.4,
+    "lng": 114.566667,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q219",
+    "name": "Bulgaria",
+    "iso": "BG",
+    "lat": 42.75,
+    "lng": 25.5,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q965",
+    "name": "Burkina Faso",
+    "iso": "BF",
+    "lat": 12.266667,
+    "lng": -2.066667,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q967",
+    "name": "Burundi",
+    "iso": "BI",
+    "lat": -3.666667,
+    "lng": 29.816667,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q424",
+    "name": "Cambodia",
+    "iso": "KH",
+    "lat": 12.5,
+    "lng": 105.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q1009",
+    "name": "Cameroon",
+    "iso": "CM",
+    "lat": 5.133333333,
+    "lng": 12.65,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q16",
+    "name": "Canada",
+    "iso": "CA",
+    "lat": 56.0,
+    "lng": -109.0,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q1011",
+    "name": "Cape Verde",
+    "iso": "CV",
+    "lat": 15.3,
+    "lng": -23.7,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q929",
+    "name": "Central African Republic",
+    "iso": "CF",
+    "lat": 6.7,
+    "lng": 20.9,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q657",
+    "name": "Chad",
+    "iso": "TD",
+    "lat": 15.466667,
+    "lng": 19.4,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q298",
+    "name": "Chile",
+    "iso": "CL",
+    "lat": -33.0,
+    "lng": -71.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q739",
+    "name": "Colombia",
+    "iso": "CO",
+    "lat": 4.0,
+    "lng": -73.25,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q970",
+    "name": "Comoros",
+    "iso": "KM",
+    "lat": -12.3,
+    "lng": 43.7,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q800",
+    "name": "Costa Rica",
+    "iso": "CR",
+    "lat": 10.0,
+    "lng": -84.0,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q224",
+    "name": "Croatia",
+    "iso": "HR",
+    "lat": 45.25,
+    "lng": 15.466667,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q241",
+    "name": "Cuba",
+    "iso": "CU",
+    "lat": 22.0,
+    "lng": -79.5,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q229",
+    "name": "Cyprus",
+    "iso": "CY",
+    "lat": 35.0,
+    "lng": 33.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q213",
+    "name": "Czech Republic",
+    "iso": "CZ",
+    "lat": 50.0,
+    "lng": 15.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q974",
+    "name": "Democratic Republic of the Congo",
+    "iso": "CD",
+    "lat": -2.88,
+    "lng": 23.656111111,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q977",
+    "name": "Djibouti",
+    "iso": "DJ",
+    "lat": 11.8,
+    "lng": 42.433333,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q784",
+    "name": "Dominica",
+    "iso": "DM",
+    "lat": 15.416667,
+    "lng": -61.333333,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q786",
+    "name": "Dominican Republic",
+    "iso": "DO",
+    "lat": 18.8,
+    "lng": -70.2,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q736",
+    "name": "Ecuador",
+    "iso": "EC",
+    "lat": -1.0,
+    "lng": -78.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q79",
+    "name": "Egypt",
+    "iso": "EG",
+    "lat": 27.0,
+    "lng": 29.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q792",
+    "name": "El Salvador",
+    "iso": "SV",
+    "lat": 13.668889,
+    "lng": -88.866111,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q983",
+    "name": "Equatorial Guinea",
+    "iso": "GQ",
+    "lat": 1.5,
+    "lng": 10.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q986",
+    "name": "Eritrea",
+    "iso": "ER",
+    "lat": 15.483333,
+    "lng": 38.25,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q191",
+    "name": "Estonia",
+    "iso": "EE",
+    "lat": 59.0,
+    "lng": 26.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q1050",
+    "name": "Eswatini",
+    "iso": "SZ",
+    "lat": -26.483333,
+    "lng": 31.433333,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q115",
+    "name": "Ethiopia",
+    "iso": "ET",
+    "lat": 9.0,
+    "lng": 40.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q702",
+    "name": "Federated States of Micronesia",
+    "iso": "FM",
+    "lat": 6.916666666,
+    "lng": 158.183333333,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q712",
+    "name": "Fiji",
+    "iso": "FJ",
+    "lat": -18.0,
+    "lng": 178.0,
+    "continents": [
+      "Insular Oceania"
+    ]
+  },
+  {
+    "qid": "Q33",
+    "name": "Finland",
+    "iso": "FI",
+    "lat": 65.0,
+    "lng": 27.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q142",
+    "name": "France",
+    "iso": "FR",
+    "lat": 47.0,
+    "lng": 2.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q1000",
+    "name": "Gabon",
+    "iso": "GA",
+    "lat": -0.683330555,
+    "lng": 11.5,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q230",
+    "name": "Georgia",
+    "iso": "GE",
+    "lat": 42.0,
+    "lng": 44.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q183",
+    "name": "Germany",
+    "iso": "DE",
+    "lat": 51.0,
+    "lng": 10.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q117",
+    "name": "Ghana",
+    "iso": "GH",
+    "lat": 7.9465,
+    "lng": -1.0232,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q41",
+    "name": "Greece",
+    "iso": "GR",
+    "lat": 38.5,
+    "lng": 23.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q769",
+    "name": "Grenada",
+    "iso": "GD",
+    "lat": 12.1,
+    "lng": -61.7,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q774",
+    "name": "Guatemala",
+    "iso": "GT",
+    "lat": 15.5,
+    "lng": -90.25,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q1006",
+    "name": "Guinea",
+    "iso": "GN",
+    "lat": 10.0,
+    "lng": -11.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1007",
+    "name": "Guinea-Bissau",
+    "iso": "GW",
+    "lat": 12.0,
+    "lng": -15.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q734",
+    "name": "Guyana",
+    "iso": "GY",
+    "lat": 5.733333,
+    "lng": -59.316667,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q790",
+    "name": "Haiti",
+    "iso": "HT",
+    "lat": 19.0,
+    "lng": -72.8,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q783",
+    "name": "Honduras",
+    "iso": "HN",
+    "lat": 14.633333,
+    "lng": -86.816667,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q28",
+    "name": "Hungary",
+    "iso": "HU",
+    "lat": 47.0,
+    "lng": 19.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q189",
+    "name": "Iceland",
+    "iso": "IS",
+    "lat": 65.0,
+    "lng": -19.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q668",
+    "name": "India",
+    "iso": "IN",
+    "lat": 22.8,
+    "lng": 83.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q252",
+    "name": "Indonesia",
+    "iso": "ID",
+    "lat": -2.0,
+    "lng": 118.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q794",
+    "name": "Iran",
+    "iso": "IR",
+    "lat": 32.0,
+    "lng": 53.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q796",
+    "name": "Iraq",
+    "iso": "IQ",
+    "lat": 33.0,
+    "lng": 43.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q801",
+    "name": "Israel",
+    "iso": "IL",
+    "lat": 31.0,
+    "lng": 35.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q38",
+    "name": "Italy",
+    "iso": "IT",
+    "lat": 42.5,
+    "lng": 12.5,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q1008",
+    "name": "Ivory Coast",
+    "iso": "CI",
+    "lat": 8.0,
+    "lng": -6.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q766",
+    "name": "Jamaica",
+    "iso": "JM",
+    "lat": 18.18,
+    "lng": -77.4,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q17",
+    "name": "Japan",
+    "iso": "JP",
+    "lat": 35.0,
+    "lng": 136.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q810",
+    "name": "Jordan",
+    "iso": "JO",
+    "lat": 31.2,
+    "lng": 36.5,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q232",
+    "name": "Kazakhstan",
+    "iso": "KZ",
+    "lat": 48.0,
+    "lng": 68.0,
+    "continents": [
+      "Asia",
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q114",
+    "name": "Kenya",
+    "iso": "KE",
+    "lat": 0.1,
+    "lng": 38.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q29999",
+    "name": "Kingdom of the Netherlands",
+    "iso": "NL",
+    "lat": 52.366666666,
+    "lng": 4.883333333,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q710",
+    "name": "Kiribati",
+    "iso": "KI",
+    "lat": 1.466666666,
+    "lng": 173.033333333,
+    "continents": [
+      "Insular Oceania",
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q1246",
+    "name": "Kosovo",
+    "iso": "XK",
+    "lat": 42.55,
+    "lng": 20.833333333,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q817",
+    "name": "Kuwait",
+    "iso": "KW",
+    "lat": 29.166667,
+    "lng": 47.6,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q813",
+    "name": "Kyrgyzstan",
+    "iso": "KG",
+    "lat": 41.0,
+    "lng": 75.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q819",
+    "name": "Laos",
+    "iso": "LA",
+    "lat": 18.2,
+    "lng": 104.1,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q211",
+    "name": "Latvia",
+    "iso": "LV",
+    "lat": 57.0,
+    "lng": 25.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q822",
+    "name": "Lebanon",
+    "iso": "LB",
+    "lat": 33.833333,
+    "lng": 35.766667,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q1013",
+    "name": "Lesotho",
+    "iso": "LS",
+    "lat": -29.55,
+    "lng": 28.25,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1014",
+    "name": "Liberia",
+    "iso": "LR",
+    "lat": 6.533333,
+    "lng": -9.75,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1016",
+    "name": "Libya",
+    "iso": "LY",
+    "lat": 27.0,
+    "lng": 17.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q347",
+    "name": "Liechtenstein",
+    "iso": "LI",
+    "lat": 47.145,
+    "lng": 9.553889,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q37",
+    "name": "Lithuania",
+    "iso": "LT",
+    "lat": 55.2,
+    "lng": 24.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q32",
+    "name": "Luxembourg",
+    "iso": "LU",
+    "lat": 49.77,
+    "lng": 6.13,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q1019",
+    "name": "Madagascar",
+    "iso": "MG",
+    "lat": -20.0,
+    "lng": 47.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1020",
+    "name": "Malawi",
+    "iso": "MW",
+    "lat": -13.0,
+    "lng": 34.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q833",
+    "name": "Malaysia",
+    "iso": "MY",
+    "lat": 3.7805111,
+    "lng": 102.314361666,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q826",
+    "name": "Maldives",
+    "iso": "MV",
+    "lat": 4.18,
+    "lng": 73.51,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q912",
+    "name": "Mali",
+    "iso": "ML",
+    "lat": 17.0,
+    "lng": -4.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q233",
+    "name": "Malta",
+    "iso": "MT",
+    "lat": 35.9,
+    "lng": 14.4,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q709",
+    "name": "Marshall Islands",
+    "iso": "MH",
+    "lat": 9.82,
+    "lng": 169.29,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q1025",
+    "name": "Mauritania",
+    "iso": "MR",
+    "lat": 21.0,
+    "lng": -11.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1027",
+    "name": "Mauritius",
+    "iso": "MU",
+    "lat": -20.2,
+    "lng": 57.5,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q96",
+    "name": "Mexico",
+    "iso": "MX",
+    "lat": 23.0,
+    "lng": -102.0,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q217",
+    "name": "Moldova",
+    "iso": "MD",
+    "lat": 47.25,
+    "lng": 28.516667,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q235",
+    "name": "Monaco",
+    "iso": "MC",
+    "lat": 43.731111111,
+    "lng": 7.42,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q711",
+    "name": "Mongolia",
+    "iso": "MN",
+    "lat": 46.0,
+    "lng": 105.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q236",
+    "name": "Montenegro",
+    "iso": "ME",
+    "lat": 42.766667,
+    "lng": 19.216667,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q1028",
+    "name": "Morocco",
+    "iso": "MA",
+    "lat": 32.0,
+    "lng": -6.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1029",
+    "name": "Mozambique",
+    "iso": "MZ",
+    "lat": -19.0,
+    "lng": 35.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q836",
+    "name": "Myanmar",
+    "iso": "MM",
+    "lat": 22.0,
+    "lng": 96.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q1030",
+    "name": "Namibia",
+    "iso": "NA",
+    "lat": -23.0,
+    "lng": 17.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q697",
+    "name": "Nauru",
+    "iso": "NR",
+    "lat": -0.5275,
+    "lng": 166.935,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q837",
+    "name": "Nepal",
+    "iso": "NP",
+    "lat": 28.0,
+    "lng": 84.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q664",
+    "name": "New Zealand",
+    "iso": "NZ",
+    "lat": -41.2,
+    "lng": 174.0,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q811",
+    "name": "Nicaragua",
+    "iso": "NI",
+    "lat": 13.0,
+    "lng": -85.0,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q1032",
+    "name": "Niger",
+    "iso": "NE",
+    "lat": 17.0,
+    "lng": 10.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1033",
+    "name": "Nigeria",
+    "iso": "NG",
+    "lat": 9.0,
+    "lng": 8.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q423",
+    "name": "North Korea",
+    "iso": "KP",
+    "lat": 40.0,
+    "lng": 127.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q221",
+    "name": "North Macedonia",
+    "iso": "MK",
+    "lat": 41.65,
+    "lng": 21.716667,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q20",
+    "name": "Norway",
+    "iso": "NO",
+    "lat": 59.933333333,
+    "lng": 10.683333333,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q842",
+    "name": "Oman",
+    "iso": "OM",
+    "lat": 21.0,
+    "lng": 57.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q843",
+    "name": "Pakistan",
+    "iso": "PK",
+    "lat": 30.0,
+    "lng": 71.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q695",
+    "name": "Palau",
+    "iso": "PW",
+    "lat": 7.466667,
+    "lng": 134.55,
+    "continents": [
+      "Insular Oceania",
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q219060",
+    "name": "Palestine",
+    "iso": "PS",
+    "lat": 32.0,
+    "lng": 35.25,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q804",
+    "name": "Panama",
+    "iso": "PA",
+    "lat": 8.616667,
+    "lng": -80.366667,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q691",
+    "name": "Papua New Guinea",
+    "iso": "PG",
+    "lat": -6.3,
+    "lng": 147.0,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q733",
+    "name": "Paraguay",
+    "iso": "PY",
+    "lat": -23.5,
+    "lng": -58.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q148",
+    "name": "People's Republic of China",
+    "iso": "CN",
+    "lat": 35.844722222,
+    "lng": 103.451944444,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q419",
+    "name": "Peru",
+    "iso": "PE",
+    "lat": -9.4,
+    "lng": -76.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q928",
+    "name": "Philippines",
+    "iso": "PH",
+    "lat": 12.0,
+    "lng": 123.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q36",
+    "name": "Poland",
+    "iso": "PL",
+    "lat": 52.0,
+    "lng": 19.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q45",
+    "name": "Portugal",
+    "iso": "PT",
+    "lat": 38.7,
+    "lng": -9.183333333,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q846",
+    "name": "Qatar",
+    "iso": "QA",
+    "lat": 25.269535,
+    "lng": 51.212767,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q27",
+    "name": "Republic of Ireland",
+    "iso": "IE",
+    "lat": 53.0,
+    "lng": -8.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q971",
+    "name": "Republic of the Congo",
+    "iso": "CG",
+    "lat": -0.75,
+    "lng": 15.383330555,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q218",
+    "name": "Romania",
+    "iso": "RO",
+    "lat": 46.0,
+    "lng": 25.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q159",
+    "name": "Russia",
+    "iso": "RU",
+    "lat": 66.416666666,
+    "lng": 94.25,
+    "continents": [
+      "Asia",
+      "Eurasia",
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q1037",
+    "name": "Rwanda",
+    "iso": "RW",
+    "lat": -2.0,
+    "lng": 30.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q763",
+    "name": "Saint Kitts and Nevis",
+    "iso": "KN",
+    "lat": 17.271666666,
+    "lng": -62.666669444,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q760",
+    "name": "Saint Lucia",
+    "iso": "LC",
+    "lat": 13.883333333,
+    "lng": -60.966666666,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q757",
+    "name": "Saint Vincent and the Grenadines",
+    "iso": "VC",
+    "lat": 13.25,
+    "lng": -61.2,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q683",
+    "name": "Samoa",
+    "iso": "WS",
+    "lat": -13.745,
+    "lng": -172.2175,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q238",
+    "name": "San Marino",
+    "iso": "SM",
+    "lat": 43.933333333,
+    "lng": 12.466666666,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q851",
+    "name": "Saudi Arabia",
+    "iso": "SA",
+    "lat": 23.716667,
+    "lng": 44.116667,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q1041",
+    "name": "Senegal",
+    "iso": "SN",
+    "lat": 14.366667,
+    "lng": -14.283333,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q403",
+    "name": "Serbia",
+    "iso": "RS",
+    "lat": 43.95,
+    "lng": 20.933333333,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q1042",
+    "name": "Seychelles",
+    "iso": "SC",
+    "lat": -7.1,
+    "lng": 52.766667,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q1044",
+    "name": "Sierra Leone",
+    "iso": "SL",
+    "lat": 8.5,
+    "lng": -12.1,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q334",
+    "name": "Singapore",
+    "iso": "SG",
+    "lat": 1.3,
+    "lng": 103.8,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q214",
+    "name": "Slovakia",
+    "iso": "SK",
+    "lat": 48.7,
+    "lng": 19.7,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q215",
+    "name": "Slovenia",
+    "iso": "SI",
+    "lat": 46.0,
+    "lng": 15.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q685",
+    "name": "Solomon Islands",
+    "iso": "SB",
+    "lat": -9.466666666,
+    "lng": 159.816666666,
+    "continents": [
+      "Insular Oceania",
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q1045",
+    "name": "Somalia",
+    "iso": "SO",
+    "lat": 6.0,
+    "lng": 47.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q258",
+    "name": "South Africa",
+    "iso": "ZA",
+    "lat": -29.0,
+    "lng": 24.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q884",
+    "name": "South Korea",
+    "iso": "KR",
+    "lat": 36.0,
+    "lng": 128.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q958",
+    "name": "South Sudan",
+    "iso": "SS",
+    "lat": 7.0,
+    "lng": 30.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q29",
+    "name": "Spain",
+    "iso": "ES",
+    "lat": 40.2,
+    "lng": -3.5,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q854",
+    "name": "Sri Lanka",
+    "iso": "LK",
+    "lat": 7.0,
+    "lng": 81.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q1049",
+    "name": "Sudan",
+    "iso": "SD",
+    "lat": 15.0,
+    "lng": 32.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q730",
+    "name": "Suriname",
+    "iso": "SR",
+    "lat": 4.0,
+    "lng": -56.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q34",
+    "name": "Sweden",
+    "iso": "SE",
+    "lat": 61.0,
+    "lng": 15.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q39",
+    "name": "Switzerland",
+    "iso": "CH",
+    "lat": 46.798562,
+    "lng": 8.231973,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q858",
+    "name": "Syria",
+    "iso": "SY",
+    "lat": 35.216667,
+    "lng": 38.583333,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q1039",
+    "name": "São Tomé and Príncipe",
+    "iso": "ST",
+    "lat": 0.316667,
+    "lng": 6.6,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q865",
+    "name": "Taiwan",
+    "iso": "TW",
+    "lat": 24.0,
+    "lng": 121.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q863",
+    "name": "Tajikistan",
+    "iso": "TJ",
+    "lat": 38.583333,
+    "lng": 71.366667,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q924",
+    "name": "Tanzania",
+    "iso": "TZ",
+    "lat": -6.306944444,
+    "lng": 34.853888888,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q869",
+    "name": "Thailand",
+    "iso": "TH",
+    "lat": 14.0,
+    "lng": 101.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q778",
+    "name": "The Bahamas",
+    "iso": "BS",
+    "lat": 25.0,
+    "lng": -77.4,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q1005",
+    "name": "The Gambia",
+    "iso": "GM",
+    "lat": 13.5,
+    "lng": -15.5,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q574",
+    "name": "Timor-Leste",
+    "iso": "TL",
+    "lat": -8.966667,
+    "lng": 125.75,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q945",
+    "name": "Togo",
+    "iso": "TG",
+    "lat": 8.25,
+    "lng": 1.183333,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q678",
+    "name": "Tonga",
+    "iso": "TO",
+    "lat": -20.587778,
+    "lng": -174.810278,
+    "continents": [
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q754",
+    "name": "Trinidad and Tobago",
+    "iso": "TT",
+    "lat": 10.666666666,
+    "lng": -61.516666666,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q948",
+    "name": "Tunisia",
+    "iso": "TN",
+    "lat": 34.0,
+    "lng": 10.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q43",
+    "name": "Turkey",
+    "iso": "TR",
+    "lat": 39.0,
+    "lng": 36.0,
+    "continents": [
+      "Asia",
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q874",
+    "name": "Turkmenistan",
+    "iso": "TM",
+    "lat": 39.0,
+    "lng": 60.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q672",
+    "name": "Tuvalu",
+    "iso": "TV",
+    "lat": -7.475,
+    "lng": 178.005556,
+    "continents": [
+      "Insular Oceania",
+      "Oceania"
+    ]
+  },
+  {
+    "qid": "Q1036",
+    "name": "Uganda",
+    "iso": "UG",
+    "lat": 1.28,
+    "lng": 32.39,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q212",
+    "name": "Ukraine",
+    "iso": "UA",
+    "lat": 49.0,
+    "lng": 32.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q878",
+    "name": "United Arab Emirates",
+    "iso": "AE",
+    "lat": 24.4,
+    "lng": 54.3,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q145",
+    "name": "United Kingdom",
+    "iso": "GB",
+    "lat": 54.6,
+    "lng": -2.0,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q30",
+    "name": "United States",
+    "iso": "US",
+    "lat": 39.828175,
+    "lng": -98.5795,
+    "continents": [
+      "North America"
+    ]
+  },
+  {
+    "qid": "Q77",
+    "name": "Uruguay",
+    "iso": "UY",
+    "lat": -33.0,
+    "lng": -56.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q265",
+    "name": "Uzbekistan",
+    "iso": "UZ",
+    "lat": 41.0,
+    "lng": 66.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q686",
+    "name": "Vanuatu",
+    "iso": "VU",
+    "lat": -16.633330555,
+    "lng": 168.016669444,
+    "continents": [
+      "Insular Oceania"
+    ]
+  },
+  {
+    "qid": "Q237",
+    "name": "Vatican City",
+    "iso": "VA",
+    "lat": 41.904,
+    "lng": 12.453,
+    "continents": [
+      "Europe"
+    ]
+  },
+  {
+    "qid": "Q717",
+    "name": "Venezuela",
+    "iso": "VE",
+    "lat": 8.0,
+    "lng": -67.0,
+    "continents": [
+      "South America"
+    ]
+  },
+  {
+    "qid": "Q881",
+    "name": "Vietnam",
+    "iso": "VN",
+    "lat": 16.0,
+    "lng": 108.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q805",
+    "name": "Yemen",
+    "iso": "YE",
+    "lat": 15.5,
+    "lng": 48.0,
+    "continents": [
+      "Asia"
+    ]
+  },
+  {
+    "qid": "Q953",
+    "name": "Zambia",
+    "iso": "ZM",
+    "lat": -14.0,
+    "lng": 28.0,
+    "continents": [
+      "Africa"
+    ]
+  },
+  {
+    "qid": "Q954",
+    "name": "Zimbabwe",
+    "iso": "ZW",
+    "lat": -19.0,
+    "lng": 30.0,
+    "continents": [
+      "Africa"
+    ]
+  }
+]
