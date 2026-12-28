@@ -58,7 +58,10 @@ def build_day(month: int, day: int, feed: dict,
 
     rows: list[dict] = []
     for sec, category in FEED_TO_CATEGORY.items():
-        for item in feed.get(sec) or []:
+        items = list(feed.get(sec) or [])
+        if category == "observance":
+            items += _synthetic_parents(items)
+        for item in items:
             line = _match_line(item, by_section.get(WIKITEXT_SECTION[category], []), used_lines)
             row = _row(month, day, category, item, line, date_source)
             if row:
@@ -126,10 +129,15 @@ def _row(month: int, day: int, category: str, item: dict,
 
     title, summary = _title_summary(category, text)
     people = _people(category, pages)
-    place = location.resolve(text, [p for p in pages if not _is_subject(category, p, pages)])
+    # A sub-observance happens where the child says ("Family Day (Vanuatu)"),
+    # not where its parent does ("Boxing Day ... (Commonwealth of Nations)").
+    place_text = text
+    if category == "observance":
+        place_text = split_observance(text)[1] or text
+    place = location.resolve(place_text, [p for p in pages if not _is_subject(category, p, pages)])
     if place is None and category == "observance":
-        # "Boxing Day ... (Commonwealth of Nations)": the region is the text.
-        found = location.find_country_in_text(text)
+        # "Wren Day (Ireland and the Isle of Man)": the region is the text.
+        found = location.find_country_in_text(place_text)
         if found:
             place = location.place_from_country(found[0], found[1], "text_country")
 
@@ -176,16 +184,80 @@ def _row(month: int, day: int, category: str, item: dict,
     return row
 
 
+_RELATED = re.compile(r",?\s*and (?:its|their) related observances:?\s*$", re.I)
+_TRAILING_PARENS = re.compile(r"\s*\([^)]*\)\s*$")
+
+
+def split_observance(text: str) -> tuple[str, str | None]:
+    """Feed observances nest one level: "<parent>\n<child>". Returns
+    (parent, child); child is None for a plain observance."""
+    parent, _, child = text.partition("\n")
+    child = child.strip() or None
+    return parent.strip(), child
+
+
+def _parent_kind(parent: str) -> str:
+    """'related': "Boxing Day ..., and its related observances:";
+    'header': a list heading such as "Christian feast day:";
+    'observance': a real observance with sub-items under it."""
+    if _RELATED.search(parent):
+        return "related"
+    if parent.endswith(":"):
+        return "header"
+    return "observance"
+
+
+def _parent_name(parent: str) -> str:
+    """Short name of a parent observance: "Boxing Day", "Saint Stephen's Day"."""
+    base = _RELATED.sub("", parent)
+    return re.split(r"[,(.]", base, maxsplit=1)[0].strip()
+
+
+def _observance_title(line: str) -> str:
+    first = _RELATED.sub("", line).split(". ")[0]
+    return _TRAILING_PARENS.sub("", first).rstrip(":").strip()
+
+
 def _title_summary(category: str, text: str) -> tuple[str, str]:
     if category in ("birth", "death"):
         name = text.split(",", 1)[0].strip()
         verb = "Birth" if category == "birth" else "Death"
         return _clip(f"{verb} of {name}"), text
     if category == "observance":
-        first = text.split("\n", 1)[0]
-        first = re.sub(r"\s*\([^)]*\)\s*$", "", first.split(", and its related")[0])
-        return _clip(first.split(". ")[0]), text
+        parent, child = split_observance(text)
+        if child is None:
+            return _clip(_observance_title(parent)), text
+        child_title = _observance_title(child)
+        if re.fullmatch(r"(%s) \d{1,2}" % "|".join(_MONTHS), child_title):
+            # "December 26 (Eastern Orthodox liturgics)": the date alone says nothing.
+            child_title = child.rstrip(".")
+        if _parent_kind(parent) == "header":
+            heading = parent.rstrip(":").strip()
+            return _clip(f"{heading}: {child_title}"), f"{heading}: {child}"
+        return _clip(child_title), f"{child.rstrip('.')}. Related to {_parent_name(parent)}."
     return _clip(text), text
+
+
+def _synthetic_parents(items: list[dict]) -> list[dict]:
+    """The feed sends only the children of a nested observance ("Day of Good
+    Will" under "Boxing Day"), so the parent would be lost. Build one item
+    per real parent (not list headings), with the child pages that the
+    parent names."""
+    standalone = {clean_text(i.get("text")) for i in items}
+    out: dict[str, dict] = {}
+    for item in items:
+        parent, child = split_observance(clean_text(item.get("text")))
+        if child is None or parent in standalone or _parent_kind(parent) == "header":
+            continue
+        entry = out.setdefault(parent, {"text": parent, "pages": [], "_titles": set()})
+        for pg in item.get("pages") or []:
+            title = (pg.get("normalizedtitle") or pg.get("title") or "").replace("_", " ")
+            if title and title in parent and title not in entry["_titles"]:
+                entry["_titles"].add(title)
+                entry["pages"].append(pg)
+    for e in out.values():
+        del e["_titles"]
+    return list(out.values())
 
 
 def _clip(s: str) -> str:
