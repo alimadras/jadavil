@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in ✅, engagements + points ✅, leaderboard ✅, My contributions · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -16,7 +16,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
@@ -30,7 +30,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - Persisted: `auth_token_v1` and the last user row `auth_user_v1`, so an offline boot stays signed in. **Only a 401 from `me` signs out**; network errors keep the session.
 - `AuthUser` carries `points`, `rank` (null when hidden), `alias`, `leaderboardVisible`, `fatimidAccess`; `publicName` = alias, else name, else the email's local part. Never show provider subjects.
 - Drawer: the header shows the reader's name and points; the tile is **Sign in** or **Account** (alias, leaderboard visibility, sign out). Alias rules (`AccountPageRules`) mirror the server: 2–40 characters, no `<` `>` or control characters, '' clears it.
-- Tests set `AuthService.instance.googleIdTokenOverride` / `appleCredentialOverride` instead of the platform sheets, and call `resetForTest()`.
+- Tests set `AuthService.instance.googleIdTokenOverride` / `appleCredentialOverride` instead of the platform sheets, and call `resetForTest()`. **After signing in from `setUp`, `await EngagementService.instance.drain()`**: sign-in starts a drain outside the widget test's fake clock, and a page's own drain would otherwise wait on it until `pumpAndSettle` times out.
 
 ### Engagements (`lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`)
 - Kinds: `relevance` (1–5), `verdict` (true/false, optional source), `alt_date` (date + required source), `translation` (per language), `comment`, `witness` ("I was there", optional testimony; only non-recurring events from the last `kWitnessYears` = 100 years).
@@ -41,6 +41,11 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - Points: `point_rules.dart` mirrors the server's `POINT_RULES` only to show an optimistic "+N". Every `engage` answer carries the user row, which goes to `AuthService.applyServerUser`. **Change both rule tables together.**
 - `EngagePanel` sits at the bottom of `EventDetailPage` ("Your take"): counters, stars, verdict chips, Other date, Translate, I was there, and the discussion (`discussion` op). Any action takes a signed-out reader to `SignInPage` first. It reloads `mine` only when the sign-in state changes.
 - DB v2 added `outbox` and `mine` (non-destructive `onUpgrade`).
+
+### My contributions (`lib/pages/my_contributions.dart`)
+- Drawer entry for signed-in readers. Online and paged (`myContributions`, 50 a page, keyset on id). It first drains the outbox, so the history includes queued actions; a "N waiting to send" card with **Send now** shows while anything is queued.
+- Header: total points + tier. "Today: …" lists each kind's points today against its daily cap, flagging "(limit reached)", so readers see why an action earned 0.
+- Kind filter chips carry counts. Each row shows the event (year · title), what the reader did (`describeContribution`, `formatEngageDate`) and the points it earned; tapping opens the event. Rows for events the reader can no longer see say "Event no longer available".
 
 ### Leaderboard (`lib/pages/leaderboard.dart`)
 - Pushed from the drawer. Period tabs (This week / This month / All time) × kind chips (Everyone, Verifiers, Translators, Witnesses, Discussion; Supporters comes with Phase 6). Online only; switching tabs clears the old rows.
@@ -138,6 +143,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - Every engagement recomputes `jdv_event_stats` and bumps the event's `updated_at` (so `refresh` carries the new `engagement` counters and `witness_count`).
   - `myEngagements {event_id}` (bearer) returns the caller's rows with their points. `discussion {event_id, limit, before_id}` (key only) returns visible comments and testimonies, newest first, with the author's public name only.
   - Engagements on events the caller can't see (removed, gated) are `not_found`.
+- **`myContributions {kind?, limit ≤ 100, before_id?}`** (bearer): the caller's engagements newest first, each with `event {id, title, year, category, available}` and its `points`, plus `totals` per kind `{count, points, today, cap}` and the user row. An event the caller can no longer see (removed, gated) keeps the row with `title: null, available: false`, so gated text never leaks through the history.
 - **`leaderboard {period: week|month|all, kind, limit ≤ 100}`** (`_jadavil_leaderboard.php`): sums `jdv_points_ledger` from the period start (weeks start Monday 00:00 UTC; all-time + all kinds reads `jdv_profiles.points`), skipping hidden readers and zero totals. Rows `{rank, name, points, total, me?}` never carry user ids. The top list is cached in `jdv_leaderboard_cache` (migration 5) for `$JADAVIL_LEADERBOARD_TTL` seconds (default 600; a new week/month starts a fresh window). `me {rank, points, visible, in_top}` is always computed live.
 - **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
   - Each row is validated on its own. Bad rows come back in `rejected` with an error, and the rest of the batch still lands.
@@ -165,7 +171,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - Upload and publish run from **Actions → Wikipedia seed** with `upload` + `promote` ticked. It checks the server first, then runs `tools/wiki_seed/promote.py`.
 - **Tests.**
   - `php tools/server_tests/calendar_test.php`.
-  - `python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'` lays out a server-shaped docroot in a temp dir, runs `php -S`, and drives the API with the 26 December fixture rows. It needs a MySQL/MariaDB (`JDV_TEST_DB_*` env) and skips without one unless `JDV_TEST_REQUIRE_DB=1`.
+  - `python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'` lays out a server-shaped docroot in a temp dir, runs `php -S` (opcache off, because some tests rewrite `db_config.php`), and drives the API with the 26 December fixture rows. It needs a MySQL/MariaDB (`JDV_TEST_DB_*` env) and skips without one unless `JDV_TEST_REQUIRE_DB=1`.
 
 ## Rules carried over from Lisanish (apply as the layers land)
 
@@ -190,6 +196,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `tools/admin/_jadavil_auth.php`: Google/Apple verification, users/tokens, `jdv_profiles`.
 - `tools/admin/_jadavil_engage.php`: engagement validation, `POINT_RULES`, ledger, stats, discussion.
 - `tools/admin/_jadavil_leaderboard.php`: leaderboard op and cache. `lib/pages/leaderboard.dart`: the page.
+- `lib/pages/my_contributions.dart`: the reader's history page.
 - `lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`: engagements in the app.
 - `docs/oauth_setup.md`: Google Cloud / Apple setup for sign-in.
 - `test/fixtures/today_12-26.json`: a real `today` answer from the PHP API (used by the model + Today tests).
