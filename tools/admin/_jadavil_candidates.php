@@ -19,7 +19,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/_jadavil_calendar.php';
 
-const CANDIDATE_ORIGINS = ['wikipedia_onthisday', 'document_parser'];
+const CANDIDATE_ORIGINS = ['wikipedia_onthisday', 'document_parser', 'horizons'];
 // Readers' submissions (op submitEvent) land in the same queue, but never through submitCandidates.
 const ORIGIN_USER = 'reader';
 const CANDIDATE_BATCH_MAX = 500;

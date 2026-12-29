@@ -168,6 +168,12 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Year- and month-precision events never appear on a day's cards**: `today` filters `date_precision IN ('day', 'approximate')`, because their stored day is a placeholder. They do appear on the timeline.
 - Tests (`tools/parser/tests/`) build real `.xlsx`/`.docx` files with `make_files.py`; the server test `test_95` runs the CLI and uploads its rows.
 
+### Horizons jadwal import (`tools/horizons_import/`, see its README)
+- `import_horizons.py` reads the Horizons phpMyAdmin export (data only, nothing executed) into seed candidates, origin **`horizons`**, section `fatimid`, for the seed queue (filter *Horizons jadwal*).
+- **Only book-sourced Arabic entries**: English entries, eye-witness accounts and reports with no book are left out (the editors' decision). Sources are the bracketed codes in the text (ع م ف ق, رNN = Risalah Ramadaniyya 13NN by name, `RISALAH`), else a `jsource` the export marks `iskitaab`.
+- Places: the row's (countries fixed in `PLACE_FIX`), else an Arabic place name of the export in the text, else `needs_location`. Hijri dates as written; `date_error` for impossible ones. Same report a year or less apart = one event, other dates in `details`.
+- **Never commit the export or its output** (the repo is public, the content gated). The export's member-number column is never read.
+
 ### Server (`tools/jadavil_api.php`, `tools/admin/_jadavil_*.php`, `tools/jadavil_migrations.sql`)
 - **Deploy layout.** `tools/jadavil_api.php` goes to `horizons/jadavil_api.php` on msbhorizons, next to Lisanish's `api.php`. `tools/admin/_jadavil_*.php` go to `horizons/admin/`, where `.htaccess` denies direct requests to `_*.php`. Run `jadavil_migrations.sql` once; it is idempotent.
 - **Shared tables.** Jadavil shares the database, `users` and `auth_tokens` with Lisanish, so one sign-in works for both apps. Every Jadavil table is prefixed `jdv_`.
@@ -302,7 +308,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 
 The source of truth is `alimadras/jadavil` (private). Work on the repo: clone it, branch, push.
 
-- `.github/workflows/checks.yml` runs `flutter analyze lib test`, `test/hijri_test.dart`, `test/shell_smoke_test.dart`, the Python seed-tool tests and the server job (PHP 7.4 + 8.3 against a MySQL 8 service) on every branch except `main`. Add new test files to it.
+- `.github/workflows/checks.yml` runs `flutter analyze lib test`, `test/hijri_test.dart`, `test/shell_smoke_test.dart`, the Python seed-tool, parser and Horizons import tests and the server job (PHP 7.4 + 8.3 against a MySQL 8 service) on every branch except `main`. Add new test files to it.
 - `.github/workflows/wiki-seed.yml` (manual, inputs `from`/`to`/`wikidata`/`upload`/`promote`/`min_confidence`) runs the Wikipedia scraper; with upload/promote it checks the server first (secrets `JADAVIL_API_KEY`, `JADAVIL_ADMIN_TOKEN`, both set).
 - `.github/workflows/android-release.yml` runs on push to `main`, `v*` tags or manual dispatch. It builds a release-signed APK with the `JADAVIL_API_KEY` + `GOOGLE_OAUTH_CLIENT_ID` defines.
   - The *Signing certificate* step prints the APK's signer (DN, SHA-1, SHA-256) to the run summary: that SHA-1 goes in the Android OAuth client (`docs/oauth_setup.md`). It warns when `GOOGLE_OAUTH_CLIENT_ID` is missing (Google sign-in is then off in that build).

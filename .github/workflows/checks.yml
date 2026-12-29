@@ -75,6 +75,8 @@ jobs:
         run: python3 -I -m unittest discover -s tools/wiki_seed/tests -t tools/wiki_seed/tests -v
       - name: Document parser tests (stdlib only, isolated mode)
         run: python3 -I -m unittest discover -s tools/parser/tests -t tools/parser/tests -v
+      - name: Horizons import tests (stdlib only, isolated mode)
+        run: python3 -I -m unittest discover -s tools/horizons_import/tests -t tools/horizons_import/tests -v
 
   server:
     runs-on: ubuntu-latest

@@ -128,6 +128,7 @@ function jdv_admin_candidates(array $f, int $offset): array {
     if (($f['origin'] ?? '') === 'reader') $where[] = "c.origin = 'reader'";
     if (($f['origin'] ?? '') === 'seed') $where[] = "c.origin = 'wikipedia_onthisday'";
     if (($f['origin'] ?? '') === 'document') $where[] = "c.origin = 'document_parser'";
+    if (($f['origin'] ?? '') === 'horizons') $where[] = "c.origin = 'horizons'";
     if (($f['place'] ?? '') === 'missing') $where[] = 'c.needs_location = 1';
     if (($f['place'] ?? '') === 'has') $where[] = 'c.needs_location = 0';
     if (isset($f['max_confidence']) && $f['max_confidence'] !== '' && is_numeric($f['max_confidence'])) {
