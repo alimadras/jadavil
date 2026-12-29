@@ -276,26 +276,34 @@ class _TimelineState extends State<Timeline> {
     );
   }
 
+  /// Label box height and its gap from the axis line.
+  static const _labelH = 54.0, _gap = 18.0;
+
   Widget _buildCanvas(double w, double h, List<({String? name, TimelineFilter filter})> lanes) {
-    const axisStrip = 30.0;
-    final laneH = math.max(90.0, (h - axisStrip) / lanes.length);
+    final laneH = math.max(90.0, h / lanes.length);
+    // Room for a label on both sides: the axis runs through the middle, the
+    // bucket's top event above it and the next one below. Lanes too short
+    // for that keep one label above an axis near their bottom.
+    final twoSided = laneH >= 2 * (_labelH + _gap) + 20;
+    final axisYs = [
+      for (var i = 0; i < lanes.length; i++)
+        twoSided ? i * laneH + laneH / 2 + (lanes[i].name == null ? 0 : 8) : i * laneH + laneH - 22,
+    ];
     final ticks = axisTicks(_start, _end, w, _cal);
     final pxPerDay = w / (_end - _start);
     final laneNodes = <List<LodNode>>[];
     final labels = <Widget>[];
     for (var i = 0; i < lanes.length; i++) {
       final nodes = layoutLod(TimelineService.instance.items(lanes[i].filter),
-          start: _start, end: _end, widthPx: w, bucketPx: _bucketPx);
+          start: _start, end: _end, widthPx: w, bucketPx: _bucketPx, labelsPerBucket: twoSided ? 2 : 1);
       laneNodes.add(nodes);
-      final top = i * laneH;
-      final axisY = top + laneH - 16;
-      final labelTop = math.max(top + (lanes[i].name == null ? 6 : 24), axisY - 86);
+      final axisY = axisYs[i];
       for (final n in nodes.where((n) => n.tier == NodeTier.label)) {
         final lw = math.min(_bucketPx - 8, n.bucketRight - n.bucketLeft - 6);
         final left = (n.x - lw / 2).clamp(n.bucketLeft + 3, n.bucketRight - lw - 3);
         labels.add(Positioned(
           left: left,
-          top: labelTop,
+          top: n.slot == 0 ? axisY - _gap - _labelH : axisY + _gap,
           width: lw,
           child: _NodeLabel(item: n.item, cal: _cal, onTap: () => _open(n.item)),
         ));
@@ -303,7 +311,7 @@ class _TimelineState extends State<Timeline> {
       if (lanes[i].name != null) {
         labels.add(Positioned(
           left: 8,
-          top: top + 4,
+          top: i * laneH + 4,
           child: Text(lanes[i].name!.toUpperCase(),
               style: const TextStyle(
                   fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: AppColors.accent)),
@@ -320,7 +328,7 @@ class _TimelineState extends State<Timeline> {
             TimelineItem? best;
             var bestD = 18.0;
             for (var i = 0; i < laneNodes.length; i++) {
-              final y = i * laneH + laneH - 16;
+              final y = axisYs[i];
               for (final n in laneNodes[i]) {
                 final dd = (Offset(n.x, y) - d.localPosition).distance;
                 if (dd < bestD) {
@@ -339,10 +347,8 @@ class _TimelineState extends State<Timeline> {
               lanes: laneNodes,
               laneH: laneH,
               today: _today,
-              labelBottom: [
-                for (var i = 0; i < lanes.length; i++)
-                  math.max(i * laneH + (lanes[i].name == null ? 6 : 24), i * laneH + laneH - 16 - 86) + 54,
-              ],
+              axisYs: axisYs,
+              gap: _gap,
             ),
           ),
         ),
@@ -421,13 +427,16 @@ class _TimelinePainter extends CustomPainter {
     required this.lanes,
     required this.laneH,
     required this.today,
-    required this.labelBottom,
+    required this.axisYs,
+    required this.gap,
   });
 
   final List<AxisTick> ticks;
-  final double start, pxPerDay, laneH, today;
+  final double start, pxPerDay, laneH, today, gap;
   final List<List<LodNode>> lanes;
-  final List<double> labelBottom;
+
+  /// Each lane's axis line.
+  final List<double> axisYs;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -442,7 +451,11 @@ class _TimelinePainter extends CustomPainter {
         text: TextSpan(text: t.label, style: const TextStyle(fontSize: 11, color: AppColors.onSurfaceMuted)),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(x + 3, axisBottom + 6));
+      // Tick labels sit just under each lane's axis, in the gap above the
+      // lower labels.
+      for (final y in axisYs) {
+        tp.paint(canvas, Offset(x + 3, y + 3));
+      }
     }
     final todayX = (today - start) * pxPerDay;
     if (todayX >= 0 && todayX <= size.width) {
@@ -458,12 +471,12 @@ class _TimelinePainter extends CustomPainter {
       ..color = AppColors.divider
       ..strokeWidth = 1;
     for (var i = 0; i < lanes.length; i++) {
-      final y = i * laneH + laneH - 16;
+      final y = axisYs[i];
       canvas.drawLine(Offset(0, y), Offset(size.width, y), axis);
       for (final n in lanes[i]) {
         final c = _tierColor(n.item.relevance);
         if (n.tier == NodeTier.label) {
-          canvas.drawLine(Offset(n.x, labelBottom[i]), Offset(n.x, y), stem);
+          canvas.drawLine(Offset(n.x, n.slot == 0 ? y - gap : y + gap), Offset(n.x, y), stem);
           canvas.drawCircle(Offset(n.x, y), 6, Paint()..color = c);
           canvas.drawCircle(Offset(n.x, y), 6,
               Paint()

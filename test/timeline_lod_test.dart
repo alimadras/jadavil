@@ -59,6 +59,27 @@ void main() {
       }
     });
 
+    test('two labels per bucket: top event above, the next below; zooming in still only adds', () {
+      final items = [
+        for (var i = 0; i < 400; i++)
+          TimelineItem(id: i + 1, category: 'event', title: 'e$i', jdn: (i * 97) % 40000, relevance: (i * 37 % 100) / 100),
+      ];
+      final wide = layoutLod(items, start: 0, end: 40000, widthPx: 1000, labelsPerBucket: 2);
+      final byBucket = <double, List<LodNode>>{};
+      for (final n in wide.where((n) => n.tier == NodeTier.label)) {
+        byBucket.putIfAbsent(n.bucketLeft, () => []).add(n);
+      }
+      for (final l in byBucket.values) {
+        expect(l.map((n) => n.slot).toList(), l.length == 1 ? [0] : [0, 1]);
+        if (l.length == 2) expect(compareTimelineItems(l[0].item, l[1].item), lessThan(0));
+      }
+      final narrow = layoutLod(items, start: 0, end: 20000, widthPx: 1000, labelsPerBucket: 2);
+      final shownNarrow = {for (final n in narrow) n.item.id};
+      for (final n in wide.where((n) => n.item.jdn <= 20000)) {
+        expect(shownNarrow, contains(n.item.id));
+      }
+    });
+
     test('labels stay inside their own buckets, which do not overlap', () {
       final rnd = math.Random(3);
       final items = [for (var i = 0; i < 500; i++) item(i, rnd.nextInt(100000), rnd.nextDouble())];

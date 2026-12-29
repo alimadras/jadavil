@@ -100,11 +100,17 @@ void main() {
   testWidgets('zoomed out: the great event; zooming in reveals the small one', (tester) async {
     await pump(tester, siege + 4.5 - 365.0 * 300, siege + 4.5 + 365.0 * 300);
     expect(find.text('Fall of Constantinople'), findsOneWidget);
-    expect(find.text('A minor poet is born'), findsNothing, reason: 'same bucket: only a dot');
+    // Same bucket: the great event above the axis, the next one below it.
+    expect(find.text('A minor poet is born'), findsOneWidget, reason: 'second label of the bucket');
+    expect(tester.getTopLeft(find.text('A minor poet is born')).dy,
+        greaterThan(tester.getTopLeft(find.text('Fall of Constantinople')).dy + 54),
+        reason: 'below the axis, under the top event');
     expect(requests.where((r) => r['op'] == 'range'), isNotEmpty);
     expect(requests.first['limit'], TimelineService.tileLimit);
 
-    for (var i = 0; i < 14 && find.text('A minor poet is born').evaluate().isEmpty; i++) {
+    for (var i = 0;
+        i < 14 && tester.widget<Text>(find.byKey(const ValueKey('tl_range'))).data != '1453';
+        i++) {
       await tester.tap(find.byKey(const ValueKey('tl_zoom_in')));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();

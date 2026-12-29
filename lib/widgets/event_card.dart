@@ -9,10 +9,16 @@ import 'package:jadavil/widgets/engage_sheets.dart' show textDirectionFor;
 /// status, title, place, main characters and sources. Tapping opens the
 /// detail page (wired by the caller through [onTap]).
 class EventCard extends StatelessWidget {
-  const EventCard({super.key, required this.event, this.onTap});
+  const EventCard({super.key, required this.event, this.onTap, this.compact = false, this.footer});
 
   final HistEvent event;
   final VoidCallback? onTap;
+
+  /// Smaller type and spacing (the home deck, where the actions sit under it).
+  final bool compact;
+
+  /// Shown at the bottom, inside the card (the home deck's actions).
+  final Widget? footer;
 
   static const int maxPeopleChips = 3;
 
@@ -35,7 +41,7 @@ class EventCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          padding: compact ? const EdgeInsets.fromLTRB(12, 10, 12, 10) : const EdgeInsets.fromLTRB(14, 12, 14, 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -48,12 +54,12 @@ class EventCard extends StatelessWidget {
                   StatusChip(status: e.status),
                 ],
               ),
-              const SizedBox(height: 10),
+              SizedBox(height: compact ? 8 : 10),
               Text(
                 tr?.title ?? e.title,
                 textDirection: tr == null ? null : textDirectionFor(ReadingService.instance.lang.value),
-                style: const TextStyle(
-                  fontSize: 16,
+                style: TextStyle(
+                  fontSize: compact ? 14.5 : 16,
                   height: 1.3,
                   fontWeight: FontWeight.w700,
                   color: AppColors.onSurface,
@@ -63,10 +69,10 @@ class EventCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   extra,
-                  maxLines: 3,
+                  maxLines: compact ? 5 : 3,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                      fontSize: 14, height: 1.35, color: AppColors.onSurfaceMuted),
+                  style: TextStyle(
+                      fontSize: compact ? 12.5 : 14, height: 1.35, color: AppColors.onSurfaceMuted),
                 ),
               ],
               const SizedBox(height: 10),
@@ -110,6 +116,10 @@ class EventCard extends StatelessWidget {
                     ),
                 ],
               ),
+              if (footer != null) ...[
+                const Divider(height: 18),
+                footer!,
+              ],
             ],
           ),
         ),

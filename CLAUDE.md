@@ -16,7 +16,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart test/timeline_lod_test.dart test/timeline_page_test.dart test/support_submit_test.dart test/fatimid_test.dart test/billing_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/home_deck_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart test/timeline_lod_test.dart test/timeline_page_test.dart test/support_submit_test.dart test/fatimid_test.dart test/billing_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
@@ -49,7 +49,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 
 ### Timeline (`lib/pages/timeline.dart`, `lib/timeline/`, `lib/services/timeline_service.dart`)
 - Pinch or scroll to zoom (14 days to 8000 years), drag to pan, plus zoom / *all of history* buttons. CE/AH toggles the axis calendar. No double-tap zoom: it delays every label tap by the double-tap timeout.
-- **Level of detail** (`timeline_lod.dart`, pure): the view is cut into buckets on an **absolute grid of power-of-two day sizes**, the smallest at least `bucketPx` (120) wide. Each bucket shows its most relevant event as a label and the next 3 as dots. Because buckets nest as you zoom, **zooming in can only add detail, never hide an event** (tested). Labels are clamped inside their bucket, so they never overlap. Order = `compareTimelineItems`: relevance desc, selected, id, **the same as the server's `range` ORDER BY**; keep them in step.
+- **Level of detail** (`timeline_lod.dart`, pure): the view is cut into buckets on an **absolute grid of power-of-two day sizes**, the smallest at least `bucketPx` (120) wide. Each bucket shows its most relevant event as a label **above** the axis, the next one as a label **below** it (`labelsPerBucket: 2`, `LodNode.slot`), and the next 3 as dots. The axis runs through the **middle** of each lane; a lane too short for two label rows falls back to one label above an axis near its bottom. Because buckets nest as you zoom, **zooming in can only add detail, never hide an event** (tested). Labels are clamped inside their bucket, so they never overlap. Order = `compareTimelineItems`: relevance desc, selected, id, **the same as the server's `range` ORDER BY**; keep them in step.
 - **Fetching**: `tilesFor` gives aligned 2^level-day tiles, at least one view wide. `TimelineService.ensure` fetches each (filter, tile) once per session with `range` (top `tileLimit` = 120 by relevance) and keeps every item. A coarse tile's top N contains every finer tile's events above its cut-off, which is what keeps the reveal monotonic. Offline it falls back to cached events (`DBHelper.eventsInJdnRange`) without marking the tile done.
 - **Axis** (`time_axis.dart`, pure): days when a fortnight fits, else months, else years at 1/2/5/10/… steps, ticks ≥ 80 px apart. Years tick on round *historical* numbers (no year zero: "500 BCE" is astronomical −499; Hijri "N BH").
 - **Filters**: kinds (events, births, deaths; observances have no year and never appear), regions (continents) and countries from `placeFacets`, ORed. **Lanes**: with 2+ regions and *compare side by side* on, one lane per region (≤ 4, name order), each fetched and laid out on its own. Each filter combination is its own tile cache (`TimelineFilter.key`).
@@ -94,12 +94,12 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `tools/jadavil_common/hijri.py` is the Python port, used by `tools/wiki_seed` now and `tools/parser` in Phase 7. It must stay **exact**: both sides test against `test/fixtures/calendar_vectors.json`.
 
 ### Today page, cache and sync (`lib/pages/today.dart`, `lib/services/dbhelper.dart`, `lib/services/sync_service.dart`)
-- **Today** shows:
-  - the day's `DateBadge`, with ‹ › arrows to step days and *Back to today*;
-  - the Gregorian/Hijri basis toggle;
-  - a caption "Events on D Month, in every year";
+- **Today** is compact (small `DateBadge`, dense controls) and shows:
+  - the day's `DateBadge`, with ‹ › arrows, a **Go to a date** button (Gregorian `showDatePicker`, or Hijri `showHijriDatePicker` in `lib/widgets/hijri_date_picker.dart`; picking switches the basis to that calendar and shows that day/month in every year) and a *Back to today* icon;
+  - the Gregorian/Hijri basis toggle and the caption "Events on D Month, in every year";
   - category filter chips with counts;
-  - the `EventCard` list (`lib/widgets/event_card.dart`). Tapping a card pushes `EventDetailPage` (`lib/pages/event_detail.dart`).
+  - by default a **deck** (`PageView`): one compact `EventCard` at a time with `QuickEngage` (`lib/widgets/quick_engage.dart`) as its footer: **Mark relevant** (relevance 5) / **Not for me** (relevance 1) plus Translate, I was there (recent events only), Not true (verdict false) and Other date icons that open the `engage_sheets`. A relevance mark moves to the next unmarked card; a progress bar counts "N of M marked"; the page after the last card says when all are done. The deck opens on the first unmarked card. A list icon toggles the full list.
+  - Comments, stars, sources and the rest stay on `EventDetailPage` (`lib/pages/event_detail.dart`), opened by tapping the card. Relevance ≥ 4 reads as "relevant" (`isRelevantScore`).
 - Pull-to-refresh forces a server fetch. If the server can't be reached, cached cards stay and an offline banner appears; with nothing cached, a *Try again* card is shown.
 - **Caching is per day, not a full mirror.** The corpus is about 100k events, so the app never pulls all of it.
   - `SyncService.loadDay(basis, m, d)` serves from `DBHelper` when the day was fetched less than `dayTtl` (12 h) ago. Otherwise it pages `today` and calls `DBHelper.replaceDay`, which also drops rows the server stopped returning.
