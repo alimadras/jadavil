@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/hijri.dart';
 import 'package:jadavil/pages/event_detail.dart';
+import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/services/timeline_service.dart';
 import 'package:jadavil/theme.dart';
@@ -136,18 +137,24 @@ class _TimelineState extends State<Timeline> {
     final r = await showModalBottomSheet<({TimelineFilter filter, bool lanes})>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _FilterSheet(filter: _filter, lanes: _lanes),
+      builder: (_) => _FilterSheet(
+        filter: _filter,
+        lanes: _lanes,
+        offerFatimid: widget.section == null && AuthService.instance.fatimidApproved,
+      ),
     );
     if (r == null || !mounted) return;
     setState(() {
-      _filter = r.filter.inSection(widget.section);
+      _filter = widget.section == null ? r.filter : r.filter.inSection(widget.section);
       _lanes = r.lanes;
     });
     _fetchSoon(immediate: true);
   }
 
-  void _setFilter(TimelineFilter f) {
-    setState(() => _filter = f.inSection(widget.section));
+  /// [f] without a section keeps the current one (the page's, or the
+  /// reader's Fatimid-only choice); [section] replaces it.
+  void _setFilter(TimelineFilter f, {bool clearSection = false}) {
+    setState(() => _filter = f.inSection(widget.section ?? (clearSection ? null : _filter.section)));
     _fetchSoon(immediate: true);
   }
 
@@ -164,6 +171,11 @@ class _TimelineState extends State<Timeline> {
     final lanes = _laneList;
     final f = _filter;
     final active = <Widget>[
+      if (widget.section == null && f.section == 'fatimid')
+        _FilterPill(
+          label: 'Fatimid only',
+          onDeleted: () => _setFilter(f, clearSection: true),
+        ),
       for (final c in f.categories)
         _FilterPill(
           label: const {'event': 'Events', 'birth': 'Births', 'death': 'Deaths'}[c] ?? c,
@@ -509,9 +521,12 @@ class _FilterPill extends StatelessWidget {
 
 /// Kinds, regions/countries, and lanes. Returns the new choice on Apply.
 class _FilterSheet extends StatefulWidget {
-  const _FilterSheet({required this.filter, required this.lanes});
+  const _FilterSheet({required this.filter, required this.lanes, this.offerFatimid = false});
   final TimelineFilter filter;
   final bool lanes;
+
+  /// An approved reader on the main timeline: offer "Fatimid history only".
+  final bool offerFatimid;
 
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
@@ -522,6 +537,7 @@ class _FilterSheetState extends State<_FilterSheet> {
   late final Set<String> _regions = {...widget.filter.regions};
   late final Set<String> _countries = {...widget.filter.countries};
   late bool _lanes = widget.lanes;
+  late bool _fatimid = widget.filter.section == 'fatimid';
   late final Future<List<Map<String, dynamic>>> _facets = TimelineService.instance.placeFacets();
 
   void _toggle(Set<String> s, String v) => setState(() => s.contains(v) ? s.remove(v) : s.add(v));
@@ -551,6 +567,15 @@ class _FilterSheetState extends State<_FilterSheet> {
               child: Text('None selected shows all three.',
                   style: TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12)),
             ),
+            if (widget.offerFatimid)
+              SwitchListTile(
+                key: const ValueKey('tl_fatimid_only'),
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.menu_book_outlined, color: AppColors.accent),
+                title: const Text('Fatimid history only'),
+                value: _fatimid,
+                onChanged: (v) => setState(() => _fatimid = v),
+              ),
             const SizedBox(height: 16),
             SwitchListTile(
               key: const ValueKey('tl_lanes'),
@@ -614,6 +639,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                   _regions.clear();
                   _countries.clear();
                   _lanes = false;
+                  _fatimid = false;
                 }),
                 child: const Text('Clear'),
               ),
@@ -621,7 +647,11 @@ class _FilterSheetState extends State<_FilterSheet> {
               FilledButton(
                 key: const ValueKey('tl_apply'),
                 onPressed: () => Navigator.pop(context, (
-                  filter: TimelineFilter(categories: _cats, regions: _regions, countries: _countries),
+                  filter: TimelineFilter(
+                      categories: _cats,
+                      regions: _regions,
+                      countries: _countries,
+                      section: widget.offerFatimid && _fatimid ? 'fatimid' : null),
                   lanes: _lanes,
                 )),
                 child: const Text('Apply'),
