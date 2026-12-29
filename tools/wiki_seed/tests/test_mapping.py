@@ -34,7 +34,7 @@ class December26(unittest.TestCase):
         self.assertEqual(by["event"], 53 + extra_selected)
         self.assertEqual(by["birth"], 206)
         self.assertEqual(by["death"], 121)
-        self.assertEqual(by["observance"], 19)
+        self.assertEqual(by["observance"], 19 + 3)  # + synthesized parents
         self.assertGreaterEqual(self.stats["selected_merged"], 5)
         self.assertEqual(sum(1 for r in self.rows if r["selected"]), 19)
 
@@ -89,6 +89,31 @@ class December26(unittest.TestCase):
         self.assertEqual(b["people"][0]["role"], "subject")
         d = next(r for r in self.rows if r["category"] == "death" and r["date"]["display_year"] == 2025)
         self.assertEqual(d["title"], "Death of Jean-Louis Gasset")
+
+    def test_nested_observances(self):
+        obs = {r["title"]: r for r in self.rows if r["category"] == "observance"}
+        # Children get their own title, place and a pointer to the parent.
+        fam = obs["Family Day"]
+        self.assertEqual(fam["summary"], "Family Day (Vanuatu). Related to Boxing Day.")
+        self.assertEqual(fam["place"]["country"], "Vanuatu")
+        self.assertEqual(obs["Father's Day"]["place"]["country"], "Bulgaria")
+        # List headings prefix the child; each child keeps its own refs.
+        pope = obs["Christian feast day: Pope Dionysius"]
+        self.assertTrue(any(s["kind"].startswith("citation") for s in pope["sources"]))
+        self.assertFalse(any(s["kind"].startswith("citation")
+                             for s in obs["Christian feast day: Abadiu of Antinoe"]["sources"]))
+        # Real parents the feed leaves out are rebuilt; headings are not.
+        boxing = obs["Boxing Day, except when December 26 is a Sunday"]
+        self.assertIn("Boxing Day", [s.get("title") for s in boxing["sources"]])
+        self.assertIn("Saint Stephen's Day", obs)
+        self.assertIn("The second day of the Twelve Days of Christmas", obs)
+        self.assertNotIn("Christian feast day", obs)
+        self.assertIn("Christian feast day: December 26 (Eastern Orthodox liturgics)", obs)
+        # No two observances share a title any more.
+        titles = [r["title"] for r in self.rows if r["category"] == "observance"]
+        self.assertEqual(len(titles), len(set(titles)))
+        ids = [r["external_id"] for r in self.rows]
+        self.assertEqual(len(ids), len(set(ids)))
 
     def test_observances_are_recurring(self):
         obs = [r for r in self.rows if r["category"] == "observance"]
@@ -176,3 +201,57 @@ class Heuristics(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FullYearRegressions(unittest.TestCase):
+    """Shapes found in the full-year run that the 26 December page lacks."""
+
+    def person(self, title, desc="American astronaut"):
+        return {"title": title, "normalizedtitle": title.replace("_", " "),
+                "description": desc, "content_urls": {}}
+
+    def test_group_deaths_get_one_row_per_member(self):
+        feed = {"deaths": [
+            {"year": 1967, "text": "crew of Apollo 1", "pages": [self.person("Gus_Grissom")]},
+            {"year": 1967, "text": "crew of Apollo 1", "pages": [self.person("Ed_White_(astronaut)")]},
+            {"year": 1967, "text": "crew of Apollo 1", "pages": [self.person("Roger_B._Chaffee")]},
+        ]}
+        rows, stats = mapping.build_day(1, 27, feed)
+        self.assertEqual(sorted(r["title"] for r in rows), [
+            "Death of Ed White", "Death of Gus Grissom", "Death of Roger B. Chaffee"])
+        self.assertEqual(len({r["external_id"] for r in rows}), 3)
+        self.assertEqual(stats["repeats_dropped"], 0)
+        self.assertTrue(all(r["summary"].endswith(", crew of Apollo 1") for r in rows))
+
+    def test_renamed_person_is_not_a_group(self):
+        feed = {"deaths": [{"year": 1924, "text": "Lenin, Russian revolutionary",
+                            "pages": [self.person("Vladimir_Lenin", "Russian revolutionary (1870–1924)")]}]}
+        rows, _ = mapping.build_day(1, 21, feed)
+        self.assertEqual(rows[0]["title"], "Death of Lenin")
+
+    def test_repeated_selected_blurb_is_dropped(self):
+        blurb = {"year": 1885, "text": "The Mikado premieres at the Savoy Theatre.",
+                 "pages": [{"title": "The_Mikado", "normalizedtitle": "The Mikado",
+                            "description": "comic opera by Gilbert and Sullivan"}]}
+        rows, stats = mapping.build_day(3, 14, {"selected": [blurb, dict(blurb)]})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(stats["repeats_dropped"], 1)
+
+    def test_abbreviations_do_not_end_the_title(self):
+        feed = {"holidays": [
+            {"text": "Christian feast day:\nSt. Paul the Apostle (solo feast day)", "pages": []},
+            {"text": "Feast of St. Paul's Shipwreck (Malta)", "pages": []},
+            {"text": "Boxing Day. If it is a Sunday, it moves.", "pages": []},
+        ]}
+        rows, _ = mapping.build_day(6, 30, feed)
+        self.assertEqual(sorted(r["title"] for r in rows), [
+            "Boxing Day", "Christian feast day: St. Paul the Apostle", "Feast of St. Paul's Shipwreck"])
+
+    def test_long_heading_stays_out_of_the_title(self):
+        head = ("Sidereal winter solstice's eve celebrations in South and Southeast Asian "
+                "cultures; the last day of the six-month Dakshinayana period (see January 14):")
+        feed = {"holidays": [{"text": f"{head}\nBhogi (Andhra Pradesh, Tamil Nadu)", "pages": []},
+                             {"text": f"{head}\nUruka (Assam)", "pages": []}]}
+        rows, _ = mapping.build_day(1, 13, feed)
+        self.assertEqual(sorted(r["title"] for r in rows), ["Bhogi", "Uruka"])
+        self.assertTrue(all(r["summary"].startswith("Sidereal winter") for r in rows))

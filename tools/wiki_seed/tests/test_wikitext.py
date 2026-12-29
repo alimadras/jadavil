@@ -15,7 +15,7 @@ SAMPLE = """\
 *[[1194]] &ndash; [[Frederick II, Holy Roman Emperor]] (d. 1250)
 ==Holidays and observances==
 *[[Boxing Day]] (Commonwealth)
-**[[Day of Good Will]] (South Africa)
+**[[Day of Good Will]] (South Africa)<ref>{{cite web |title=Holidays SA |url=https://example.org/sa}}</ref>
 *Plain observance
 ==References==
 *[[1999]] &ndash; ignored
@@ -29,7 +29,7 @@ class ParseSample(unittest.TestCase):
     def test_sections_and_years(self):
         self.assertEqual([(l.section, l.year) for l in self.lines], [
             ("events", -44), ("events", 69), ("events", 1862),
-            ("births", 1194), ("holidays", None), ("holidays", None),
+            ("births", 1194), ("holidays", None), ("holidays", None), ("holidays", None),
         ])
 
     def test_plain_text_and_links(self):
@@ -45,8 +45,15 @@ class ParseSample(unittest.TestCase):
         self.assertEqual(self.lines[1].citations[0].url, "https://example.org")
         self.assertEqual(self.lines[2].citations[0].title, "A site")
 
-    def test_holiday_sub_items_fold_into_parent(self):
-        self.assertEqual(self.lines[4].text, "Boxing Day (Commonwealth)\nDay of Good Will (South Africa)")
+    def test_holiday_sub_items_are_own_lines(self):
+        # Same shape as the feed's nested items: "<parent>\n<child>".
+        parent, child, plain = self.lines[4:7]
+        self.assertEqual(parent.text, "Boxing Day (Commonwealth)")
+        self.assertEqual(child.text, "Boxing Day (Commonwealth)\nDay of Good Will (South Africa)")
+        self.assertEqual(child.links, ["day of good will"])
+        self.assertEqual([c.title for c in child.citations], ["Holidays SA"])
+        self.assertEqual(parent.citations, [])
+        self.assertEqual(plain.text, "Plain observance")
 
     def test_plain_ref_becomes_text_citation(self):
         c = parse_citation("Reuter, Timothy (trans.) ''The Annals of Fulda''. p. 121")

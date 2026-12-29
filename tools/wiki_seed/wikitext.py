@@ -73,22 +73,33 @@ def parse_date_page(wikitext: str) -> list[WikiLine]:
     named_refs: dict[str, str] = {}
     section: str | None = None
     last_year: int | None = None
+    holiday_parent: WikiLine | None = None
 
     for raw in wikitext.splitlines():
         h = _H2.match(raw)
         if h:
             section = SECTIONS.get(h.group(1).strip().lower())
             last_year = None
+            holiday_parent = None
             continue
         if section is None or not raw.startswith("*"):
             continue
         if section == "holidays":
             if raw.startswith("**"):
-                # Sub-observance: the feed folds these into the parent item.
-                if lines and lines[-1].section == "holidays":
-                    sub = _plain(raw.lstrip("*"))
-                    lines[-1].text += "\n" + sub
-                    lines[-1].links += _links(raw)
+                # Sub-observance. The feed sends each one as its own item
+                # whose text is "<parent>\n<child>", so mirror that: one line
+                # per child, carrying the child's own links and refs. The
+                # parent stays a line of its own.
+                if holiday_parent is None:
+                    continue
+                body = raw.lstrip("*")
+                refs = _extract_refs(body, named_refs)
+                lines.append(WikiLine(
+                    section=section, year=None,
+                    text=holiday_parent.text + "\n" + _plain(body), links=_links(body),
+                    citations=[c for c in (parse_citation(r) for r in refs) if c],
+                    raw=raw,
+                ))
                 continue
             body = raw[1:]
             year = None
@@ -111,6 +122,7 @@ def parse_date_page(wikitext: str) -> list[WikiLine]:
             citations=[c for c in (parse_citation(r) for r in refs) if c],
             raw=raw,
         ))
+        holiday_parent = lines[-1] if section == "holidays" else None
     return lines
 
 
