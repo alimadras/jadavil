@@ -67,7 +67,7 @@ function timeline_range(array $q, ?array $user): array {
                 e.selected, e.status, e.section, p.name AS place_name, p.country, p.region
            FROM jdv_events e LEFT JOIN jdv_places p ON p.id = e.place_id
           WHERE $w
-          ORDER BY e.relevance_score DESC, e.selected DESC, e.id LIMIT ?");
+          ORDER BY (e.section = 'fatimid') DESC, e.relevance_score DESC, e.selected DESC, e.id LIMIT ?");
     jdv_bind($stmt, $types . 'i', array_merge($vals, [$q['limit'] + 1]));
     $rows = fetch_all($stmt);
     $more = count($rows) > $q['limit'];

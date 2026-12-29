@@ -1559,6 +1559,99 @@ class ApiTest(unittest.TestCase):
             self.sql(f"UPDATE jdv_events SET section='general' WHERE id={gated};"
                      "DELETE FROM jdv_access_requests; UPDATE jdv_profiles SET fatimid_access='none';")
 
+    def search(self, token=None, **kw):
+        status, body = self.call({"op": "search", **kw}, token=token)
+        self.assertEqual(status, 200, body)
+        return body
+
+    def test_99_search(self):
+        self.rules_setup()
+        def chrono(evs):
+            keys = [(-2147483647 if e["date"]["jdn"] is None else e["date"]["jdn"], e["id"]) for e in evs]
+            self.assertEqual(keys, sorted(keys), "oldest first, observances first")
+        # Validation.
+        self.assertEqual(self.call({"op": "search"}, token=None)[1]["error"], "empty_search")
+        self.assertEqual(self.call({"op": "search", "q": "   "}, token=None)[1]["error"], "empty_search")
+        for body, err in [({"q": 5}, "field:q"), ({"q": "x" * 101}, "field:q"), ({"year": 0}, "field:year"),
+                          ({"month": 13}, "field:month"), ({"calendar": "julian", "q": "a"}, "field:calendar"),
+                          ({"calendar": "hijri", "day": 31}, "field:day"), ({"q": "a", "cursor": "x"}, "field:cursor"),
+                          ({"q": "a", "limit": 101}, "field:limit")]:
+            st, r = self.call({"op": "search", **body}, token=None)
+            self.assertEqual((st, r.get("error")), (400, err), body)
+        # A word from a title; every word must match.
+        ev = self.sql("SELECT id, title, jdn, date_display_year, date_month, date_day, hijri_year, hijri_month, place_id "
+                      "FROM jdv_events WHERE status <> 'removed' AND section='general' AND recurring=0 AND jdn IS NOT NULL "
+                      "AND date_precision='day' AND place_id IS NOT NULL ORDER BY id LIMIT 1")[0]
+        word = max(ev["title"].split(), key=len).strip(".,;:()'\"")
+        r = self.search(q=word, limit=100)
+        self.assertIn(int(ev["id"]), [e["id"] for e in r["events"]])
+        self.assertTrue(all(word.lower() in (e["title"] + e["summary"] + (e["details"] or "")).lower() for e in r["events"]))
+        chrono(r["events"])
+        self.assertEqual(self.search(q=f"{word} zzqqxx")["total"], 0, "all words must match")
+        self.assertEqual(self.search(q="%")["total"],
+                         int(self.sql("SELECT COUNT(*) n FROM jdv_events WHERE status<>'removed' AND section='general' "
+                                      "AND (title LIKE '%\\%%' OR summary LIKE '%\\%%' OR details LIKE '%\\%%')")[0]["n"]),
+                         "% is literal")
+        # Person, place, source.
+        person = self.sql("SELECT p.name, ep.event_id FROM jdv_people p JOIN jdv_event_people ep ON ep.person_id=p.id "
+                          "JOIN jdv_events e ON e.id=ep.event_id WHERE e.status<>'removed' AND e.section='general' "
+                          "ORDER BY ep.event_id LIMIT 1")[0]
+        r = self.search(person=person["name"], limit=100)
+        self.assertIn(int(person["event_id"]), [e["id"] for e in r["events"]])
+        self.assertTrue(all(any(person["name"].lower() in p["name"].lower() for p in e["people"]) for e in r["events"]))
+        country = self.sql(f"SELECT country FROM jdv_places WHERE id={ev['place_id']}")[0]["country"]
+        if country:
+            wide = self.search(place=country, limit=100)
+            chrono(wide["events"])
+            r = self.search(place=country, year=int(ev["date_display_year"]), limit=100)
+            self.assertIn(int(ev["id"]), [e["id"] for e in r["events"]])
+            self.assertLessEqual(r["total"], wide["total"], "criteria combine with AND")
+        src = self.search(source="Wikipedia", limit=100)
+        self.assertGreater(src["total"], 0)
+        chrono(src["events"])
+        # Paging in time order gives the same rows as one page.
+        pages, cursor = [], ""
+        while True:
+            body = {"source": "Wikipedia", "limit": 40}
+            if cursor:
+                body["cursor"] = cursor
+            page = self.search(**body)
+            pages += page["events"]
+            if not page["more"]:
+                self.assertIsNone(page["cursor"])
+                break
+            cursor = page["cursor"]
+        self.assertEqual([e["id"] for e in pages][:len(src["events"])], [e["id"] for e in src["events"]])
+        self.assertEqual(len(pages), src["total"])
+        self.assertEqual(len({e["id"] for e in pages}), len(pages), "no row twice")
+        chrono(pages)
+        # Dates: Western year; month + day equals the day's cards; Hijri year + month.
+        r = self.search(year=int(ev["date_display_year"]), limit=100)
+        self.assertIn(int(ev["id"]), [e["id"] for e in r["events"]])
+        self.assertTrue(all(e["date"]["display_year"] == int(ev["date_display_year"]) for e in r["events"]))
+        day = self.search(month=int(ev["date_month"]), day=int(ev["date_day"]), limit=100)
+        today = self.call({"op": "today", "month": int(ev["date_month"]), "day": int(ev["date_day"]), "limit": 500}, token=None)[1]
+        self.assertEqual(day["total"], today["total"])
+        h = self.search(calendar="hijri", year=int(ev["hijri_year"]), month=int(ev["hijri_month"]), limit=100)
+        self.assertIn(int(ev["id"]), [e["id"] for e in h["events"]])
+        self.assertTrue(all(e["date"]["hijri"]["y"] == int(ev["hijri_year"]) for e in h["events"]))
+        # Gated rows only for approved readers; and on the timeline they come first.
+        gated = int(ev["id"])
+        self.sql(f"UPDATE jdv_events SET section='fatimid' WHERE id={gated}; UPDATE jdv_profiles SET fatimid_access='none';")
+        try:
+            self.assertNotIn(gated, [e["id"] for e in self.search(q=word, limit=100)["events"]])
+            self.assertNotIn(gated, [e["id"] for e in self.search(token=self.T10, q=word, limit=100)["events"]])
+            self.sql("UPDATE jdv_profiles SET fatimid_access='approved' WHERE user_id=10")
+            self.assertIn(gated, [e["id"] for e in self.search(token=self.T10, q=word, limit=100)["events"]])
+            only = self.search(token=self.T10, q=word, sections=["fatimid"], limit=100)["events"]
+            self.assertIn(gated, [e["id"] for e in only])
+            self.assertTrue(all(e["section"] == "fatimid" for e in only))
+            jdn = int(ev["jdn"])
+            items = self.range_(jdn - 4000, jdn + 4000, token=self.T10, limit=50)["items"]
+            self.assertEqual(items[0]["id"], gated, "Fatimid history first")
+        finally:
+            self.sql(f"UPDATE jdv_events SET section='general' WHERE id={gated}; UPDATE jdv_profiles SET fatimid_access='none';")
+
     def test_97_fatimid_requests_closed_without_key(self):
         self.rules_setup()
         cfg = self.root / "admin" / "db_config.php"

@@ -33,6 +33,7 @@
 //   leaderboard       -> top readers per period / kind (+ the caller's rank)
 //   proposals         -> everyone's translations + other dates, with support
 //   vote / flag       -> agree with a proposal / report a comment (bearer)
+//   search            -> words, person, place, source, year/month/day; in time order
 
 declare(strict_types=1);
 
@@ -176,6 +177,7 @@ require_once __DIR__ . '/admin/_jadavil_timeline.php';
 require_once __DIR__ . '/admin/_jadavil_submit.php';
 require_once __DIR__ . '/admin/_jadavil_support.php';
 require_once __DIR__ . '/admin/_jadavil_play.php';
+require_once __DIR__ . '/admin/_jadavil_search.php';
 
 /** Signed-in user row or 401. */
 /** A list of short strings (at most 20), e.g. place names to filter on. */
@@ -452,6 +454,14 @@ try {
             'countries' => in_string_list($body, 'countries', 128),
             'sections' => in_enum_list($body, 'sections', ['general', 'fatimid']),
         ], current_user_row()));
+    }
+
+    case 'search': {
+        $q = jdv_search_query($body);
+        $q['categories'] = in_enum_list($body, 'categories', CANDIDATE_CATEGORIES);
+        $q['sections'] = in_enum_list($body, 'sections', ['general', 'fatimid']);
+        $q['limit'] = in_int($body, 'limit', 1, SEARCH_LIMIT_MAX, 50);
+        ok(events_search($q, current_user_row()));
     }
 
     case 'placeFacets':

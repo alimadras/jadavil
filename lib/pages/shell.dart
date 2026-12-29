@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/calendar/hijri.dart';
+import 'package:jadavil/pages/search.dart';
 import 'package:jadavil/pages/about.dart';
 import 'package:jadavil/pages/account.dart';
 import 'package:jadavil/pages/fatimid.dart';
@@ -59,6 +60,14 @@ class _ShellState extends State<Shell> {
             ),
           ),
           IconButton(
+            key: const ValueKey('open_search'),
+            icon: const Icon(Icons.search),
+            tooltip: 'Search',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SearchPage()),
+            ),
+          ),
+          IconButton(
             icon: const Icon(Icons.help_outline),
             tooltip: 'Help',
             onPressed: () => showHelpSheet(context),
@@ -85,6 +94,12 @@ class _ShellState extends State<Shell> {
                 label: 'Timeline',
                 selected: _index == 1,
                 onTap: () => _go(1),
+              ),
+              _NavTile(
+                icon: Icons.search,
+                label: 'Search',
+                selected: false,
+                onTap: () => _openPage(const SearchPage()),
               ),
               ListenableBuilder(
                 listenable: AuthService.instance,

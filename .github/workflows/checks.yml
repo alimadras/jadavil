@@ -25,6 +25,8 @@ jobs:
             run: flutter test --timeout 30s test/event_model_test.dart test/today_page_test.dart
           - name: home deck
             run: flutter test --timeout 30s test/home_deck_test.dart
+          - name: search
+            run: flutter test --timeout 30s test/search_test.dart
           - name: sign-in
             run: flutter test --timeout 30s test/auth_test.dart
           - name: engagements

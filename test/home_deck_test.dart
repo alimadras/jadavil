@@ -19,11 +19,18 @@ import 'event_model_test.dart' show loadTodayFixture;
 void main() {
   final fixture = loadTodayFixture();
   late List<Map<String, dynamic>> requests;
+  var access = 'none';
+  var fatimidIds = <int>{};
+  var extra = <Map<String, dynamic>>[];
+  Map<String, Object?> user() => {'id': 2, 'display_name': 'Plain', 'points': 0, 'fatimid_access': access};
 
   http.Response ok(Map<String, Object?> b) => http.Response(jsonEncode({'ok': true, ...b}), 200,
       headers: {'content-type': 'application/json; charset=utf-8'});
 
   setUp(() async {
+    access = 'none';
+    fatimidIds = {};
+    extra = [];
     SharedPreferences.setMockInitialValues({});
     await CalendarService.instance.load();
     await CalendarService.instance.setTodayBasis(TodayBasis.western);
@@ -34,7 +41,6 @@ void main() {
     SyncService.instance.client = MockClient((req) async {
       final b = (jsonDecode(req.body) as Map).cast<String, dynamic>();
       requests.add(b);
-      Map<String, Object?> user() => {'id': 2, 'display_name': 'Plain', 'points': 0};
       switch (b['op']) {
         case 'authGoogle':
           return ok({'token': 'e' * 64, 'user': user()});
@@ -42,9 +48,10 @@ void main() {
           return ok({'user': user()});
         case 'today':
           final events = [
-            for (final e in fixture)
+            for (final e in [...fixture, ...extra])
               {
                 ...e,
+                if (access == 'approved' && fatimidIds.contains(e['id'])) 'section': 'fatimid',
                 'date': {
                   ...(e['date'] as Map).cast<String, dynamic>(),
                   if (b['basis'] == 'western') 'month': b['month'],
@@ -206,5 +213,37 @@ void main() {
     await tester.tap(find.byKey(ValueKey('top_$top')));
     await tester.pumpAndSettle();
     expect(current(tester), top, reason: 'the tapped tile is now the main card');
+  });
+  testWidgets('deck: every Fatimid event plus the 20 most relevant general ones; Fatimid only', (tester) async {
+    final base = fixture.firstWhere((e) => (e['date'] as Map)['recurring'] != true);
+    extra = [
+      for (var i = 0; i < 25; i++)
+        {...base, 'id': 1000 + i, 'title': 'Extra event $i', 'selected': false, 'relevance': i / 100},
+    ];
+    access = 'approved';
+    fatimidIds = {fixture[0]['id'] as int, fixture[1]['id'] as int};
+    await AuthService.instance.applyServerUser(user());
+    expect(AuthService.instance.fatimidApproved, isTrue, reason: 'approved reader');
+    await pumpDeck(tester);
+    final total = fixture.length + extra.length;
+    expect(find.text('0 of 22 marked'), findsOneWidget, reason: '2 Fatimid + top 20 general');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('today_capped'))).data,
+        'All 2 Fatimid + the 20 most relevant of $total events');
+
+    await tester.tap(find.byKey(const ValueKey('today_fatimid_only')));
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 2 marked'), findsOneWidget);
+    expect(find.byKey(const ValueKey('today_capped')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('today_fatimid_only')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('today_show_all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('today_view_deck')), findsOneWidget, reason: 'list view shows the whole day');
+  });
+
+  testWidgets('no Fatimid chip without access', (tester) async {
+    await pumpDeck(tester);
+    expect(find.byKey(const ValueKey('today_fatimid_only')), findsNothing);
   });
 }

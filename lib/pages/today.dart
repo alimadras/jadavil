@@ -12,6 +12,8 @@ import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/hijri_date_picker.dart';
 import 'package:jadavil/widgets/quick_engage.dart';
+import 'package:jadavil/pages/search.dart';
+import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/widgets/top_cards.dart';
 import 'package:jadavil/widgets/year_scrubber.dart';
 
@@ -48,6 +50,13 @@ class _TodayState extends State<Today> {
   /// The reader's relevance mark per event id (from the local `mine` rows).
   Map<int, int> _marks = const {};
   bool _listView = false;
+
+  /// Only the gated Fatimid events (approved readers, main Today page).
+  bool _fatimidOnly = false;
+
+  /// General events in the daily deck: the most relevant ones. Every Fatimid
+  /// event of the day is in it too. The list view shows the whole day.
+  static const deckGeneral = 20;
   final _deck = PageController();
   int _page = 0;
   bool _loading = true;
@@ -126,10 +135,21 @@ class _TodayState extends State<Today> {
   /// oldest to newest) so the year scrubber under it can jump straight to a
   /// year; the list keeps the server's order (selected, then relevance).
   List<HistEvent> get _shown {
-    final l = _filter == null ? _events : _events.where((e) => e.category == _filter).toList();
+    final l = _all;
     if (_listView) return l;
-    return [...l]..sort(compareChronological);
+    final fatimid = [for (final e in l) if (e.section == 'fatimid') e];
+    final general = [for (final e in l) if (e.section != 'fatimid') e];
+    return [...fatimid, ...topRelevant(general, count: deckGeneral)]..sort(compareChronological);
   }
+
+  bool get _fatimidFilter =>
+      _fatimidOnly && widget.section == null && AuthService.instance.fatimidApproved;
+
+  /// The day after the category and Fatimid-only filters.
+  List<HistEvent> get _all => [
+        for (final e in _events)
+          if ((_filter == null || e.category == _filter) && (!_fatimidFilter || e.section == 'fatimid')) e,
+      ];
 
   void _jumpToFirstUnmarked() {
     final shown = _shown;
@@ -176,10 +196,22 @@ class _TodayState extends State<Today> {
             title: const Text('Hijri date'),
             onTap: () => Navigator.pop(c, 'hijri'),
           ),
+          const Divider(height: 1),
+          ListTile(
+            key: const ValueKey('pick_search'),
+            leading: const Icon(Icons.search),
+            title: const Text('Search events…'),
+            subtitle: const Text('By words, person, place, source or year'),
+            onTap: () => Navigator.pop(c, 'search'),
+          ),
         ]),
       ),
     );
     if (choice == null || !mounted) return;
+    if (choice == 'search') {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage()));
+      return;
+    }
     int? jdn;
     if (choice == 'western') {
       final w = jdnToWestern(_jdn);
@@ -238,6 +270,10 @@ class _TodayState extends State<Today> {
       counts[e.category] = (counts[e.category] ?? 0) + 1;
     }
     final marked = shown.where((e) => _marks.containsKey(e.id)).length;
+    final fatimidCount = _events.where((e) => e.section == 'fatimid').length;
+    final dayTotal = _all.length;
+    final capped = !_listView && dayTotal > shown.length;
+    final deckFatimid = shown.where((e) => e.section == 'fatimid').length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -317,6 +353,21 @@ class _TodayState extends State<Today> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
+                if (widget.section == null && AuthService.instance.fatimidApproved && fatimidCount > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FilterChip(
+                      key: const ValueKey('today_fatimid_only'),
+                      avatar: const Icon(Icons.menu_book_outlined, size: 16),
+                      label: Text('Fatimid only · $fatimidCount', style: const TextStyle(fontSize: 12)),
+                      visualDensity: VisualDensity.compact,
+                      selected: _fatimidOnly,
+                      onSelected: (v) => setState(() {
+                        _fatimidOnly = v;
+                        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFirstUnmarked());
+                      }),
+                    ),
+                  ),
                 _filterChip(null, 'All', _events.length),
                 for (final c in EventCategory.values)
                   if ((counts[c] ?? 0) > 0) _filterChip(c, '${c.label}s', counts[c]!),
@@ -343,6 +394,29 @@ class _TodayState extends State<Today> {
               Text('$marked of ${shown.length} marked',
                   key: const ValueKey('today_marked'),
                   style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
+            ]),
+          ),
+        if (capped)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  deckFatimid > 0
+                      ? 'All $deckFatimid Fatimid + the ${shown.length - deckFatimid} most relevant of $dayTotal events'
+                      : 'The ${shown.length} most relevant of $dayTotal events',
+                  key: const ValueKey('today_capped'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.onSurfaceMuted),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('today_show_all'),
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12)),
+                onPressed: () => setState(() => _listView = true),
+                child: const Text('Show all'),
+              ),
             ]),
           ),
         if (_error != null && _events.isNotEmpty) const _OfflineBanner(),

@@ -3,6 +3,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/models/event.dart';
+import 'package:jadavil/pages/search.dart';
+import 'package:jadavil/services/search_service.dart';
 import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
@@ -19,9 +21,12 @@ import 'package:jadavil/widgets/linen_background.dart';
 /// relevance mark, verdict, other dates, translations, "I was there" and the
 /// discussion.
 class EventDetailPage extends StatefulWidget {
-  const EventDetailPage({super.key, required this.event});
+  const EventDetailPage({super.key, required this.event, this.bottomBar});
 
   final HistEvent event;
+
+  /// Under the page: the search browser's earlier / later bar.
+  final Widget? bottomBar;
 
   @override
   State<EventDetailPage> createState() => _EventDetailPageState();
@@ -66,6 +71,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
     final extra = tr != null ? tr.summary : e.extraSummary;
     return Scaffold(
       appBar: AppBar(title: Text(e.category.label)),
+      bottomNavigationBar: widget.bottomBar,
       body: LinenBackground(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
@@ -154,7 +160,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
             ],
             const _Heading('Where'),
             if (e.place != null)
-              _PlaceTile(place: e.place!)
+              _PlaceTile(place: e.place!, onSearch: () => _searchFor(context, SearchQuery(place: e.place!.name)))
             else
               const _Notice(
                 icon: Icons.wrong_location_outlined,
@@ -164,7 +170,9 @@ class _EventDetailPageState extends State<EventDetailPage> {
               const _Heading('People'),
               for (final p in e.people)
                 ListTile(
+                  key: ValueKey('person_search_${p.name}'),
                   contentPadding: EdgeInsets.zero,
+                  onTap: () => _searchFor(context, SearchQuery(person: p.name)),
                   leading: const Icon(Icons.person_outline),
                   title: Text(p.name),
                   subtitle: p.description == null ? null : Text(p.description!),
@@ -178,7 +186,19 @@ class _EventDetailPageState extends State<EventDetailPage> {
                 ),
             ],
             const _Heading('Sources'),
-            for (final s in e.sources) _SourceTile(source: s),
+            for (final s in e.sources)
+              _SourceTile(
+                source: s,
+                onSearch: sourceSearchTerm(s) == null
+                    ? null
+                    : () => _searchFor(context, SearchQuery(source: sourceSearchTerm(s))),
+              ),
+            if (e.place != null || e.people.isNotEmpty || e.sources.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text('Tap a place, person or source for its other events, oldest first.',
+                    style: TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
+              ),
             if (e.sources.isEmpty)
               const Text('No sources recorded.',
                   style: TextStyle(color: AppColors.onSurfaceMuted)),
@@ -189,6 +209,16 @@ class _EventDetailPageState extends State<EventDetailPage> {
       ),
     );
   }
+}
+
+void _searchFor(BuildContext context, SearchQuery q) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => SearchPage(initial: q)));
+
+/// What a source is searched by: a book by its title, an article by the
+/// site or paper it appeared in, a Wikipedia page by its name.
+String? sourceSearchTerm(Source s) {
+  if (s.kind == 'citation:book' || s.isWikipedia) return s.title;
+  return s.work ?? s.publisher ?? s.title;
 }
 
 Future<void> _open(BuildContext context, String url) async {
@@ -273,8 +303,9 @@ class _Notice extends StatelessWidget {
 }
 
 class _PlaceTile extends StatelessWidget {
-  const _PlaceTile({required this.place});
+  const _PlaceTile({required this.place, required this.onSearch});
   final Place place;
+  final VoidCallback onSearch;
 
   static String _coord(double v, String pos, String neg) =>
       '${v.abs().toStringAsFixed(4)}° ${v >= 0 ? pos : neg}';
@@ -288,18 +319,22 @@ class _PlaceTile extends StatelessWidget {
       'Precision: ${place.precision}',
     ];
     return ListTile(
+      key: const ValueKey('place_search'),
       contentPadding: EdgeInsets.zero,
+      onTap: onSearch,
       leading: const Icon(Icons.place_outlined),
       title: Text(place.label),
       subtitle: Text(lines.join('\n')),
       isThreeLine: lines.length > 1,
+      trailing: const Icon(Icons.manage_search, size: 20, color: AppColors.onSurfaceMuted),
     );
   }
 }
 
 class _SourceTile extends StatelessWidget {
-  const _SourceTile({required this.source});
+  const _SourceTile({required this.source, this.onSearch});
   final Source source;
+  final VoidCallback? onSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -310,6 +345,7 @@ class _SourceTile extends StatelessWidget {
     ];
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      onTap: onSearch,
       leading: Icon(s.isWikipedia ? Icons.public : Icons.menu_book_outlined),
       title: Text(s.title ?? s.kindLabel),
       subtitle: Text([s.kindLabel, ...sub].join('\n')),
