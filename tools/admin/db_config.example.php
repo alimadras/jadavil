@@ -23,3 +23,11 @@ $JADAVIL_SEED_TOKEN = '';
 
 // Signed-in users (users.id) allowed to run admin ops from the app/admin pages.
 $JADAVIL_ADMIN_USER_IDS = [];
+
+// Sign-in (Phase 3, see docs/oauth_setup.md). Accepted `aud` values.
+// Google: the Web client id the app is built with (GOOGLE_OAUTH_CLIENT_ID),
+// plus the iOS client id. Unset = reuse Lisanish's $GOOGLE_OAUTH_CLIENT_IDS
+// (fine when both apps share one Google Cloud project's Web client).
+// $JADAVIL_GOOGLE_OAUTH_CLIENT_IDS = ['<web-client-id>.apps.googleusercontent.com'];
+// Apple: the bundle id, plus a Services ID if you set one up for web/Android.
+$JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];

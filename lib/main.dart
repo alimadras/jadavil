@@ -5,14 +5,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jadavil/pages/onboarding.dart';
 import 'package:jadavil/pages/shell.dart';
+import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/calendar_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Phase 3 adds AuthService.load() here (see CLAUDE.md, "Boot").
   await CalendarService.instance.load();
+  // Restores the session from prefs; the `me` refresh runs unawaited.
+  await AuthService.instance.load();
   unawaited(SyncService.instance.hydrate());
   final prefs = await SharedPreferences.getInstance();
   final showOnboarding = !(prefs.getBool(kOnboardingCompletedKey) ?? false);

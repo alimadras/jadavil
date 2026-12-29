@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/calendar/hijri.dart';
 import 'package:jadavil/pages/about.dart';
+import 'package:jadavil/pages/account.dart';
+import 'package:jadavil/pages/sign_in.dart';
+import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/pages/calendar_settings.dart';
 import 'package:jadavil/pages/timeline.dart';
 import 'package:jadavil/pages/today.dart';
@@ -14,7 +17,9 @@ import 'package:jadavil/widgets/linen_background.dart';
 /// Scaffold + AppBar (Hijri date pill + `?` help) + Drawer. Top-level
 /// sections live in an [IndexedStack] so each keeps its state; secondary
 /// pages are pushed. Later phases add drawer entries for Search, Fatimid
-/// History, My contributions, Leaderboard, Support, Submit event, Sign in.
+/// History, My contributions, Leaderboard, Support, Submit event. The
+/// header shows the signed-in reader and their points; the last group has
+/// Sign in, or Account once signed in.
 class Shell extends StatefulWidget {
   const Shell({super.key});
 
@@ -60,7 +65,10 @@ class _ShellState extends State<Shell> {
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              const _DrawerHeader(),
+              ListenableBuilder(
+                listenable: AuthService.instance,
+                builder: (context, _) => _DrawerHeader(user: AuthService.instance.user),
+              ),
               _NavTile(
                 icon: Icons.today_outlined,
                 label: 'Today',
@@ -74,6 +82,22 @@ class _ShellState extends State<Shell> {
                 onTap: () => _go(1),
               ),
               const Divider(height: 24),
+              ListenableBuilder(
+                listenable: AuthService.instance,
+                builder: (context, _) => AuthService.instance.signedIn
+                    ? _NavTile(
+                        icon: Icons.account_circle_outlined,
+                        label: 'Account',
+                        selected: false,
+                        onTap: () => _openPage(const AccountPage()),
+                      )
+                    : _NavTile(
+                        icon: Icons.login,
+                        label: 'Sign in',
+                        selected: false,
+                        onTap: () => _openPage(const SignInPage()),
+                      ),
+              ),
               _NavTile(
                 icon: Icons.calendar_month_outlined,
                 label: 'Calendar',
@@ -159,7 +183,9 @@ class _DatePill extends StatelessWidget {
 }
 
 class _DrawerHeader extends StatelessWidget {
-  const _DrawerHeader();
+  const _DrawerHeader({this.user});
+
+  final AuthUser? user;
 
   @override
   Widget build(BuildContext context) {
@@ -196,13 +222,40 @@ class _DrawerHeader extends StatelessWidget {
               letterSpacing: 0.4,
             ),
           ),
-          Text(
-            'Tables of my story',
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.7),
-              fontSize: 12,
+          if (user == null)
+            Text(
+              'Tables of my story',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.7),
+                fontSize: 12,
+              ),
+            )
+          else
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    user!.publicName,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.85),
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.stars_rounded, color: AppColors.accent, size: 14),
+                const SizedBox(width: 3),
+                Text(
+                  '${user!.points} pts',
+                  style: const TextStyle(
+                    color: AppColors.accent,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
-          ),
         ],
       ),
     );

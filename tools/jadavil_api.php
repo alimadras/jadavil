@@ -23,6 +23,8 @@
 //   today             -> events on a Western or Hijri day of the year
 //   event             -> one event
 //   refresh           -> incremental sync (keyset cursor + tombstones)
+//   authGoogle/authApple -> verify ID token, return {token, user}
+//   me / updateProfile / signOut -> signed-in user (bearer)
 
 declare(strict_types=1);
 
@@ -157,6 +159,14 @@ $op = is_string($body['op'] ?? null) ? $body['op'] : '';
 
 require_once __DIR__ . '/admin/_jadavil_candidates.php';
 require_once __DIR__ . '/admin/_jadavil_events.php';
+require_once __DIR__ . '/admin/_jadavil_auth.php';
+
+/** Signed-in user row or 401. */
+function require_user(): array {
+    $u = current_user_row();
+    if ($u === null) fail(401, 'unauthorized');
+    return $u;
+}
 
 try {
     switch ($op) {
@@ -215,6 +225,38 @@ try {
             'day' => $day,
             'limit' => $ids !== [] ? count($ids) : in_int($body, 'limit', 1, PROMOTE_LIMIT_MAX, 500),
         ], $admin));
+    }
+
+    // ---- sign-in ----
+
+    case 'authGoogle': {
+        $idToken = $body['idToken'] ?? '';
+        if (!is_string($idToken) || $idToken === '' || strlen($idToken) > 4096) fail(400, 'field:idToken');
+        ok(jdv_sign_in('google', jdv_verify_google($idToken)));
+    }
+
+    case 'authApple': {
+        $idToken = $body['idToken'] ?? '';
+        if (!is_string($idToken) || $idToken === '' || strlen($idToken) > 4096) fail(400, 'field:idToken');
+        $name = $body['name'] ?? null;
+        if ($name !== null && (!is_string($name) || mb_strlen($name) > 128)) fail(400, 'field:name');
+        ok(jdv_sign_in('apple', jdv_verify_apple($idToken), $name));
+    }
+
+    case 'me': {
+        $u = require_user();
+        ok(['user' => jdv_user_public((int)$u['id'])]);
+    }
+
+    case 'updateProfile': {
+        $u = require_user();
+        ok(['user' => jdv_update_profile((int)$u['id'], $body)]);
+    }
+
+    case 'signOut': {
+        $t = bearer_token();
+        if ($t !== null) jdv_revoke_token($t);
+        ok();
     }
 
     // ---- reads (API key; a bearer only widens the allowed sections) ----
