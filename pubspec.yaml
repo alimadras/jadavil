@@ -32,8 +32,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/branding/
   fonts:
     - family: Amiri
       fonts:
@@ -43,7 +41,8 @@ flutter:
 
 flutter_launcher_icons:
   android: true
-  ios: true
+  # ios/ is not tracked (regenerate it, then turn this on and re-run).
+  ios: false
   remove_alpha_ios: true
   web:
     generate: true
@@ -54,6 +53,7 @@ flutter_launcher_icons:
   adaptive_icon_foreground: "assets/branding/icon_foreground.png"
 
 flutter_native_splash:
+  ios: false
   color: "#FFFFFF"
   image: assets/branding/splash_source.png
   android_12:
