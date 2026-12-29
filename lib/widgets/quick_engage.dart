@@ -163,7 +163,7 @@ class _QuickEngageState extends State<QuickEngage> {
                 textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
               icon: Icon(notRelevant ? Icons.thumb_down : Icons.thumb_down_outlined, size: 18),
-              label: const Text('Not for me'),
+              label: const Text('Not for me', maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
           const SizedBox(width: 8),
@@ -178,13 +178,12 @@ class _QuickEngageState extends State<QuickEngage> {
                 textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
               icon: Icon(relevant ? Icons.check_circle : Icons.thumb_up_alt_outlined, size: 18),
-              label: Text(relevant ? 'Relevant to me' : 'Mark relevant'),
+              label: Text(relevant ? 'Relevant to me' : 'Mark relevant', maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
         ]),
         const SizedBox(height: 6),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
             _QuickIcon(
               key: ValueKey('quick_translate_${widget.event.id}'),
@@ -232,16 +231,20 @@ class _QuickIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = done ? AppColors.accent : AppColors.primary;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(done ? Icons.check_circle : icon, size: 20, color: c),
-          const SizedBox(height: 2),
-          Text(label, style: TextStyle(fontSize: 11, color: c)),
-        ]),
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(done ? Icons.check_circle : icon, size: 20, color: c),
+            const SizedBox(height: 2),
+            Text(label,
+                maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: c)),
+          ]),
+        ),
       ),
     );
   }

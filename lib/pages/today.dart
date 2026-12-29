@@ -403,12 +403,18 @@ class _TodayState extends State<Today> {
             ),
             Row(children: [
               Text('${i + 1} / ${shown.length}', style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
-              const Spacer(),
-              TextButton.icon(
-                key: ValueKey('deck_details_${e.id}'),
-                onPressed: () => open(e),
-                icon: const Icon(Icons.forum_outlined, size: 16),
-                label: const Text('Details, sources & comments', style: TextStyle(fontSize: 12.5)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: ValueKey('deck_details_${e.id}'),
+                    onPressed: () => open(e),
+                    icon: const Icon(Icons.forum_outlined, size: 16),
+                    label: const Text('Details & comments',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5)),
+                  ),
+                ),
               ),
             ]),
             if (_page == i && i + 1 < shown.length)
