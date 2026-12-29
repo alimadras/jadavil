@@ -11,29 +11,40 @@ import 'package:jadavil/timeline/timeline_lod.dart';
 /// places (regions and countries are ORed; empty = everywhere).
 @immutable
 class TimelineFilter {
-  const TimelineFilter({this.categories = const {}, this.regions = const {}, this.countries = const {}});
+  const TimelineFilter(
+      {this.categories = const {}, this.regions = const {}, this.countries = const {}, this.section});
 
   final Set<String> categories;
   final Set<String> regions;
   final Set<String> countries;
 
+  /// One section only (the Fatimid history page); null = every section the
+  /// reader may see. The server narrows it; it never widens access.
+  final String? section;
+
+  TimelineFilter inSection(String? s) =>
+      TimelineFilter(categories: categories, regions: regions, countries: countries, section: s);
+
   bool get hasPlace => regions.isNotEmpty || countries.isNotEmpty;
 
   String get key =>
       '${(categories.toList()..sort()).join(',')}|${(regions.toList()..sort()).join(',')}|'
-      '${(countries.toList()..sort()).join(',')}';
+      '${(countries.toList()..sort()).join(',')}|${section ?? ''}';
 
   /// The same categories, for one region only (a lane).
-  TimelineFilter lane(String region) => TimelineFilter(categories: categories, regions: {region});
+  TimelineFilter lane(String region) =>
+      TimelineFilter(categories: categories, regions: {region}, section: section);
 
   Map<String, Object?> toRequest() => {
         if (categories.isNotEmpty) 'categories': categories.toList()..sort(),
         if (regions.isNotEmpty) 'regions': regions.toList()..sort(),
         if (countries.isNotEmpty) 'countries': countries.toList()..sort(),
+        if (section != null) 'sections': [section],
       };
 
   bool matches(TimelineItem i) =>
       (categories.isEmpty ? i.category != 'observance' : categories.contains(i.category)) &&
+      (section == null || i.section == section) &&
       (!hasPlace || regions.contains(i.region) || countries.contains(i.country));
 
   @override
@@ -122,6 +133,14 @@ class TimelineService {
     if (_facets != null) return _facets!;
     final b = await SyncService.instance.call({'op': 'placeFacets'});
     return _facets = [for (final r in (b['regions'] as List? ?? const [])) (r as Map).cast<String, dynamic>()];
+  }
+
+  /// Forget every fetched tile (the reader's sections changed).
+  void clear() {
+    _items.clear();
+    _done.clear();
+    _facets = null;
+    version.value++;
   }
 
   @visibleForTesting

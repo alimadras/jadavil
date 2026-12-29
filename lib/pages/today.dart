@@ -16,7 +16,11 @@ import 'package:jadavil/widgets/event_card.dart';
 /// from the local cache at once and from the server when the cache is
 /// missing or stale (see [SyncService.loadDay]); pull to force a refresh.
 class Today extends StatefulWidget {
-  const Today({super.key});
+  const Today({super.key, this.section});
+
+  /// Only this section's cards (the Fatimid history page). The day's cache
+  /// holds every section the reader may see; this narrows it on the device.
+  final String? section;
 
   @override
   State<Today> createState() => _TodayState();
@@ -78,7 +82,7 @@ class _TodayState extends State<Today> {
     final res = await SyncService.instance.loadDay(_dayBasis, m, d, force: force);
     if (!mounted || gen != _generation) return;
     setState(() {
-      _events = res.events;
+      _events = _inSection(res.events);
       _error = res.error;
       _loading = false;
     });
@@ -91,8 +95,12 @@ class _TodayState extends State<Today> {
     final (m, d) = _monthDay;
     final events = await DBHelper.instance.eventsOnDay(_dayBasis, m, d);
     if (!mounted || gen != _generation) return;
-    setState(() => _events = events);
+    setState(() => _events = _inSection(events));
   }
+
+  List<HistEvent> _inSection(List<HistEvent> events) => widget.section == null
+      ? events
+      : events.where((e) => e.section == widget.section).toList();
 
   void _step(int delta) {
     _offset += delta;

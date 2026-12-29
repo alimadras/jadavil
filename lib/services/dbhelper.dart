@@ -299,6 +299,21 @@ class DBHelper {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// The reader's sections changed (Fatimid access granted or ended):
+  /// drop the cached rows of [section] (when access ended) and forget which
+  /// days were fetched, so every day is asked for again with the new access.
+  Future<void> resetSections({String? purge}) async {
+    final db = await _open();
+    if (db == null) {
+      if (purge != null) _memEvents.removeWhere((_, r) => r['section'] == purge);
+      _memFetches.clear();
+    } else {
+      if (purge != null) await db.delete('events', where: 'section = ?', whereArgs: [purge]);
+      await db.delete('day_fetches');
+    }
+    changes.value++;
+  }
+
   /// When the day was last pulled from the server, or null if never.
   Future<DateTime?> dayFetchedAt(DayBasis basis, int month, int day) async {
     final db = await _open();

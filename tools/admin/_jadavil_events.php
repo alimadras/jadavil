@@ -13,13 +13,7 @@ const TODAY_LIMIT_MAX = 500;
 const REFRESH_LIMIT_MAX = 1000;
 const PROMOTE_LIMIT_MAX = 1000;
 
-/**
- * Sections the caller may read. 'fatimid' is added in Phase 8 for users
- * whose access request was approved; until then nobody gets it.
- */
-function jdv_allowed_sections(?array $user): array {
-    return ['general'];
-}
+// jdv_allowed_sections($user) lives in _jadavil_access.php (Phase 8).
 
 /** "?, ?, ?" for an IN list. */
 function jdv_placeholders(int $n): string {
@@ -166,7 +160,7 @@ function event_payloads(array $rows): array {
  */
 function events_today(array $q, ?array $user): array {
     $basis = $q['basis'];
-    $sections = jdv_allowed_sections($user);
+    $sections = jdv_sections_for($user, $q['sections'] ?? []);
     $where = ["e.status IN (" . jdv_placeholders(count(EVENT_STATUSES_VISIBLE)) . ")",
               "e.section IN (" . jdv_placeholders(count($sections)) . ")"];
     $types = str_repeat('s', count(EVENT_STATUSES_VISIBLE) + count($sections));

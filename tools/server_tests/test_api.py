@@ -44,6 +44,7 @@ from wikitext import parse_date_page  # noqa: E402
 
 FIXTURES = TOOLS / "wiki_seed" / "tests" / "fixtures"
 API_KEY = "test-api-key-0123456789"
+ACCESS_KEY = "0f" * 32
 SEED_TOKEN = "ab" * 32
 USER_TOKEN = "cd" * 32       # admin user
 PLAIN_TOKEN = "ef" * 32      # signed-in, not admin
@@ -170,6 +171,7 @@ class ApiTest(unittest.TestCase):
             + f"$JADAVIL_API_KEY = {php_str(API_KEY)};\n"
             f"$JADAVIL_SEED_TOKEN = {php_str(SEED_TOKEN)};\n"
             "$JADAVIL_ADMIN_USER_IDS = [1];\n"
+            f"$JADAVIL_ACCESS_KEY = {php_str(ACCESS_KEY)};\n"
             "$JADAVIL_REFRESH_LAG = 0;\n"
             "$JADAVIL_LEADERBOARD_TTL = 0;\n"
             "$JADAVIL_GOOGLE_OAUTH_CLIENT_IDS = ['web-client'];\n"
@@ -497,10 +499,10 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call({"op": "event", "id": 99999999})[0], 404)
         self.assertEqual(self.call({"op": "event", "id": "1"})[0], 400)
 
-    def refresh_all(self, cursor="", limit=97):
+    def refresh_all(self, cursor="", limit=97, token=None):
         seen, removed, pages = [], [], 0
         while True:
-            status, body = self.call({"op": "refresh", "cursor": cursor, "limit": limit}, token=None)
+            status, body = self.call({"op": "refresh", "cursor": cursor, "limit": limit}, token=token)
             self.assertEqual(status, 200, body)
             seen += [e["id"] for e in body["events"]]
             removed += [r["id"] for r in body["removed"]]
@@ -1173,8 +1175,8 @@ class ApiTest(unittest.TestCase):
 
     # ---- timeline (Phase 5) ----
 
-    def range_(self, start, end, **kw):
-        status, body = self.call({"op": "range", "start_jdn": start, "end_jdn": end, **kw}, token=None)
+    def range_(self, start, end, token=None, **kw):
+        status, body = self.call({"op": "range", "start_jdn": start, "end_jdn": end, **kw}, token=token)
         self.assertEqual(status, 200, body)
         return body
 
@@ -1402,6 +1404,114 @@ class ApiTest(unittest.TestCase):
         self.admin("jadavil_candidate.php", dict(form, section="general", action="publish"), query=f"?id={cid}")
         ev2 = self.sql(f"SELECT status, category FROM jdv_events WHERE candidate_id = {cid}")[0]
         self.assertEqual((ev2["status"], ev2["category"]), ("verified", "death"))
+
+    # ---- gated Fatimid section (Phase 8) ----
+
+    def access(self, token, **body):
+        return self.call(dict({"op": "requestFatimidAccess"}, **body), token=token)
+
+    def test_96_fatimid_access_request_and_gate(self):
+        self.rules_setup()
+        gated = self.visible_event("category='event' AND jdn IS NOT NULL AND date_precision='day'")
+        ev = self.sql(f"SELECT date_month, date_day, jdn FROM jdv_events WHERE id={gated}")[0]
+        self.sql(f"UPDATE jdv_events SET section='fatimid' WHERE id={gated}; DELETE FROM jdv_access_requests;"
+                 "UPDATE jdv_profiles SET fatimid_access='none';")
+        try:
+            def sees(token):
+                ids = {"today": [e["id"] for e in self.call({"op": "today", "month": int(ev["date_month"]),
+                                                             "day": int(ev["date_day"]), "limit": 500}, token=token)[1]["events"]],
+                       "event": self.call({"op": "event", "id": gated}, token=token)[0] == 200,
+                       "range": [i["id"] for i in self.range_(int(ev["jdn"]), int(ev["jdn"]), token=token)["items"]],
+                       "refresh": self.refresh_all(token=token)[0]}
+                return {k: (v if isinstance(v, bool) else gated in v) for k, v in ids.items()}
+            nothing = {"today": False, "event": False, "range": False, "refresh": False}
+            self.assertEqual(sees(self.T10), nothing)
+            st, a = self.call({"op": "fatimidAccess"}, token=self.T10)
+            self.assertEqual((st, a["access"]["status"], a["access"]["can_request"]), (200, "none", True))
+            self.assertEqual(self.call({"op": "fatimidAccess"}, token=None)[0], 401)
+            # Validation names the field, never echoes the value.
+            for body, err in [({"its_id": "1234567", "alumnus": False}, "field:its_id"),
+                              ({"its_id": "1234567a", "alumnus": False}, "field:its_id"),
+                              ({"its_id": 12345678, "alumnus": False}, "field:its_id"),
+                              ({"its_id": "30412345", "alumnus": True}, "field:tr_no"),
+                              ({"its_id": "30412345", "alumnus": True, "tr_no": "<b>"}, "field:tr_no"),
+                              ({"its_id": "30412345", "alumnus": "yes"}, "field:alumnus")]:
+                st, r = self.access(self.T10, **body)
+                self.assertEqual((st, r["error"]), (400, err), body)
+                self.assertNotIn("30412345", json.dumps(r))
+            st, r = self.access(self.T10, its_id="30412345", alumnus=True, tr_no="TR-1442/77", note="Batch of 1442")
+            self.assertEqual((st, r["access"]["status"], r["access"]["alumnus"], r["user"]["fatimid_access"]),
+                             (200, "pending", True, "pending"))
+            self.assertNotIn("30412345", json.dumps(r))
+            self.assertNotIn("1442/77", json.dumps(r))
+            self.assertEqual(sees(self.T10), nothing, "pending is not access")
+            # Stored encrypted: neither number is in the table in clear.
+            row = self.sql("SELECT * FROM jdv_access_requests WHERE user_id=10")[0]
+            dump = json.dumps(row)
+            self.assertNotIn("30412345", dump)
+            self.assertNotIn("1442/77", dump)
+            self.assertTrue(row["its_enc"].startswith("v1:") and row["tr_enc"].startswith("v1:"))
+            # Another account with the same ITS ID; nothing in me / fatimidAccess / errors carries it.
+            self.access(self.T11, its_id="30412345", alumnus=False)
+            for op in ("me", "fatimidAccess"):
+                self.assertNotIn("30412345", json.dumps(self.call({"op": op}, token=self.T10)[1]))
+            # The admin page decrypts and flags the shared ID; numbers fold behind <details>.
+            status, html = self.admin("jadavil_access.php")
+            self.assertEqual(status, 200)
+            self.assertIn("<code>30412345</code>", html)
+            self.assertIn("<code>TR-1442/77</code>", html)
+            self.assertIn("also on 1 other account", html)
+            rid10 = int(row["id"])
+            rid11 = int(self.sql("SELECT id FROM jdv_access_requests WHERE user_id=11")[0]["id"])
+            self.admin("jadavil_access.php", [("action", "approve"), ("ids[]", rid10), ("note", "")])
+            self.admin("jadavil_access.php", [("action", "reject"), ("ids[]", rid11), ("note", "ITS ID belongs to another reader")])
+            self.assertEqual(sees(self.T10), {"today": True, "event": True, "range": True, "refresh": True})
+            self.assertEqual(sees(self.T11), nothing)
+            self.assertEqual(self.call({"op": "me"}, token=self.T10)[1]["user"]["fatimid_access"], "approved")
+            rej = self.call({"op": "fatimidAccess"}, token=self.T11)[1]["access"]
+            self.assertEqual((rej["status"], rej["note"]), ("rejected", "ITS ID belongs to another reader"))
+            r11 = self.sql("SELECT its_enc, its_hash, tr_enc FROM jdv_access_requests WHERE user_id=11")[0]
+            self.assertEqual((r11["its_enc"], r11["its_hash"], r11["tr_enc"]), (None, None, None), "rejecting wipes the numbers")
+            log = json.dumps(self.sql("SELECT * FROM jdv_admin_log WHERE action LIKE 'access.%'"))
+            self.assertIn("access.approve", log)
+            self.assertNotIn("30412345", log)
+            # An approved reader cannot re-request; the section filter narrows; a gated reader may engage.
+            self.assertEqual(self.access(self.T10, its_id="30412345", alumnus=False)[0], 409)
+            only = self.call({"op": "today", "month": int(ev["date_month"]), "day": int(ev["date_day"]),
+                              "sections": ["fatimid"]}, token=self.T10)[1]["events"]
+            self.assertTrue(only and all(e["section"] == "fatimid" for e in only))
+            self.assertEqual(self.call({"op": "today", "month": 1, "day": 1, "sections": ["fatimid"]},
+                                       token=self.T11)[1]["events"], [], "asking for a gated section gives nothing")
+            r = self.engage([{"event_id": gated, "kind": "relevance", "score": 4}], token=self.T10)[1]
+            self.assertTrue(r["results"][0]["ok"], r)
+            # Revoke: access ends, numbers wiped.
+            self.admin("jadavil_access.php", [("action", "revoke"), ("ids[]", rid10), ("note", "Left the programme")], query="?status=approved")
+            self.assertEqual(sees(self.T10), nothing)
+            a = self.call({"op": "fatimidAccess"}, token=self.T10)[1]["access"]
+            self.assertEqual((a["status"], a["note"]), ("revoked", "Left the programme"))
+            self.assertIsNone(self.sql("SELECT its_enc FROM jdv_access_requests WHERE user_id=10")[0]["its_enc"])
+            # Ask again, then withdraw: back to none, numbers gone.
+            self.access(self.T10, its_id="30412345", alumnus=False)
+            st, w = self.call({"op": "withdrawFatimidAccess"}, token=self.T10)
+            self.assertEqual((st, w["access"]["status"], w["user"]["fatimid_access"]), (200, "none", "none"))
+            self.assertIsNone(self.sql("SELECT its_enc FROM jdv_access_requests WHERE user_id=10")[0]["its_enc"])
+            self.assertTrue(self.call({"op": "adminCheck"})[1]["access_key"])
+        finally:
+            self.sql(f"UPDATE jdv_events SET section='general' WHERE id={gated};"
+                     "DELETE FROM jdv_access_requests; UPDATE jdv_profiles SET fatimid_access='none';")
+
+    def test_97_fatimid_requests_closed_without_key(self):
+        self.rules_setup()
+        cfg = self.root / "admin" / "db_config.php"
+        text = cfg.read_text()
+        cfg.write_text(text.replace(ACCESS_KEY, "short"))
+        try:
+            self.assertFalse(self.call({"op": "fatimidAccess"}, token=self.T13)[1]["access"]["can_request"])
+            st, r = self.access(self.T13, its_id="30412345", alumnus=False)
+            self.assertEqual((st, r["error"]), (503, "access_closed"))
+            self.assertEqual(self.sql("SELECT COUNT(*) AS n FROM jdv_access_requests WHERE user_id=13")[0]["n"], "0")
+        finally:
+            cfg.write_text(text)
 
 if __name__ == "__main__":
     unittest.main()

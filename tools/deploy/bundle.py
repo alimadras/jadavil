@@ -43,6 +43,10 @@ DEPLOY_TXT = """Jadavil server deploy ({sha})
    expect {{"ok":true,"by":"seed-token","tables":{{...all true...}}}}
    "unauthorized" means no token arrived; "forbidden" means a wrong token;
    "server_config" means the Jadavil block is not active in db_config.php.
+   "access_key": true means the Fatimid access key is set (step 5).
+5. Fatimid section (once): append db_config.access.php (made with
+   --access-key) the same way. Keep a private copy of that key: without it
+   the stored ITS IDs cannot be read. Never change it once requests exist.
 """
 
 
@@ -60,7 +64,7 @@ def write_private(path: Path, text: str) -> None:
         f.write(text)
 
 
-def build(out: Path, new_keys: bool) -> list[Path]:
+def build(out: Path, new_keys: bool, access_key: bool = False) -> list[Path]:
     out.mkdir(parents=True, exist_ok=True)
     rev = sha()
     zpath = out / f"jadavil-server-{rev}.zip"
@@ -83,6 +87,16 @@ def build(out: Path, new_keys: bool) -> list[Path]:
         env = out / "keys.env"
         write_private(env, f"JADAVIL_API_KEY={api_key}\nJADAVIL_ADMIN_TOKEN={seed}\n")
         made += [cfg, env]
+    if new_keys or access_key:
+        # The key that encrypts ITS IDs / TR numbers. Never replaced: losing
+        # it makes every stored request unreadable.
+        acc = out / "db_config.access.php"
+        if acc.exists():
+            raise SystemExit(f"{acc} exists: keep using that key (delete the file only if no request was ever stored)")
+        write_private(acc,
+                      "\n// ---- Jadavil Fatimid access (append to horizons/admin/db_config.php) ----\n"
+                      f"$JADAVIL_ACCESS_KEY = '{secrets.token_hex(32)}';\n")
+        made.append(acc)
     return made
 
 
@@ -90,8 +104,10 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--new-keys", action="store_true")
+    ap.add_argument("--access-key", action="store_true",
+                    help="also write db_config.access.php with a new $JADAVIL_ACCESS_KEY (once)")
     args = ap.parse_args(argv)
-    for p in build(args.out.expanduser(), args.new_keys):
+    for p in build(args.out.expanduser(), args.new_keys, args.access_key):
         print(p)
 
 

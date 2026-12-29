@@ -15,6 +15,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db_config.php';
 require_once __DIR__ . '/_jadavil_db.php';
 require_once __DIR__ . '/_jadavil_calendar.php';
+require_once __DIR__ . '/_jadavil_access.php';
 require_once __DIR__ . '/_jadavil_events.php';
 require_once __DIR__ . '/_jadavil_auth.php';
 require_once __DIR__ . '/_jadavil_engage.php';
@@ -91,6 +92,7 @@ function jdv_admin_counts(): array {
         'events' => $one("SELECT COUNT(*) FROM jdv_events WHERE status <> 'removed'"),
         'readers' => $one("SELECT COUNT(*) FROM jdv_profiles"),
         'engagements_today' => $one("SELECT COUNT(*) FROM jdv_engagements WHERE created_at >= CURDATE()"),
+        'access_pending' => $one("SELECT COUNT(*) FROM jdv_access_requests WHERE status = 'pending'"),
     ];
 }
 
