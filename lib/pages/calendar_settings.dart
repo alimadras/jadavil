@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/hijri.dart';
+import 'package:jadavil/data/countries.dart';
 import 'package:jadavil/services/calendar_service.dart';
+import 'package:jadavil/services/home_place_service.dart';
 import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/date_badge.dart';
@@ -89,6 +91,42 @@ class CalendarSettingsPage extends StatelessWidget {
                   ],
                   onChanged: ReadingService.instance.setLang,
                 ),
+              ),
+              const SizedBox(height: 32),
+              const Text('Where you are',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              const SizedBox(height: 6),
+              const Text(
+                'Events from your country, then your region, rank higher in '
+                '"Most relevant today". It stays on this phone.',
+                style: TextStyle(height: 1.5, color: AppColors.onSurfaceMuted),
+              ),
+              const SizedBox(height: 8),
+              ValueListenableBuilder<String?>(
+                valueListenable: HomePlaceService.instance.choice,
+                builder: (context, choice, _) {
+                  final device = HomePlaceService.instance.deviceIso;
+                  final deviceName = device == null ? null : kCountriesByIso[device]?.$1;
+                  final names = kCountriesByIso.entries.toList()
+                    ..sort((a, b) => a.value.$1.compareTo(b.value.$1));
+                  return DropdownButtonFormField<String?>(
+                    key: const ValueKey('home_country'),
+                    initialValue: choice,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Country'),
+                    items: [
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(deviceName == null ? "The phone's region" : "The phone's region ($deviceName)",
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      const DropdownMenuItem<String?>(value: 'none', child: Text("Don't use")),
+                      for (final e in names)
+                        DropdownMenuItem<String?>(value: e.key, child: Text(e.value.$1, overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: HomePlaceService.instance.set,
+                  );
+                },
               ),
             ],
           ),

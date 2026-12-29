@@ -1156,7 +1156,7 @@ class ApiTest(unittest.TestCase):
             "SELECT c.id, c.status, e.status AS ev FROM jdv_seed_candidates c "
             f"LEFT JOIN jdv_events e ON e.id = c.merged_into WHERE c.id IN ({','.join(map(str, ids))})")}
         self.assertEqual(rows[ids[0]]["status"], "seeded")
-        self.assertIn(rows[ids[0]]["ev"], ("pending", "verified"))
+        self.assertEqual(rows[ids[0]]["ev"], "verified", "published means verified")
         self.assertEqual((rows[ids[1]]["status"], rows[ids[1]]["ev"]), ("seeded", "verified"))
         self.assertEqual(rows[ids[2]]["status"], "rejected")
         log = self.log_actions()
@@ -1498,6 +1498,28 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(codes[:8], [200] * 8)
         self.assertEqual(codes[8:], [429, 429])
         self.sql("UPDATE jdv_guests SET created_at = NOW() - INTERVAL 2 DAY")
+
+    def test_94_latest(self):
+        self.rules_setup()
+        visible = self.sql("SELECT id FROM jdv_events WHERE status <> 'removed' AND section = 'general' "
+                           "ORDER BY id DESC LIMIT 7")
+        newest = [int(r["id"]) for r in visible]
+        st, a = self.call({"op": "latest", "limit": 3}, token=None)
+        self.assertEqual(st, 200, a)
+        self.assertEqual([e["id"] for e in a["events"]], newest[:3], "newest first, no date filter")
+        self.assertTrue(a["more"])
+        b = self.call({"op": "latest", "limit": 3, "before_id": a["before_id"]}, token=None)[1]
+        self.assertEqual([e["id"] for e in b["events"]], newest[3:6], "the next page continues")
+        births = self.call({"op": "latest", "limit": 5, "categories": ["birth"]}, token=None)[1]["events"]
+        self.assertTrue(births and all(e["category"] == "birth" for e in births))
+        # Gated rows stay out without access, like every read op.
+        self.sql(f"UPDATE jdv_events SET section = 'fatimid' WHERE id = {newest[0]}")
+        try:
+            ids = [e["id"] for e in self.call({"op": "latest", "limit": 3}, token=None)[1]["events"]]
+            self.assertNotIn(newest[0], ids)
+        finally:
+            self.sql(f"UPDATE jdv_events SET section = 'general' WHERE id = {newest[0]}")
+        self.assertEqual(self.call({"op": "latest", "limit": 0}, token=None)[0], 400)
 
     def test_95_parsed_documents_reach_the_queue_and_publish(self):
         self.rules_setup()

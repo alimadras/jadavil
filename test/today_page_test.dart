@@ -27,7 +27,7 @@ void main() {
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
       final body = (jsonDecode(req.body) as Map).cast<String, dynamic>();
-      requests.add(body);
+      if (body['op'] != 'latest') requests.add(body); // the New in Jadavil strip
       expect(req.headers['X-Api-Key'], 'test-key');
       // Serve the fixture for whatever day is asked, re-dated to it.
       if (body['op'] == 'today') {
@@ -79,8 +79,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await toList(tester);
-    expect(requests.single['op'], 'today');
-    expect(requests.single['basis'], 'western');
+    final day = requests.where((r) => r['op'] != 'latest').toList();
+    expect(day.single['op'], 'today');
+    expect(day.single['basis'], 'western');
     expect(requests.single['month'], DateTime.now().month);
     expect(find.textContaining('All · ${fixture.length}'), findsOneWidget);
     expect(find.text('Verified'), findsOneWidget);
@@ -104,7 +105,7 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     await toList(tester);
-    expect(requests.length, 1);
+    expect(requests.where((r) => r['op'] == 'today').length, 1, reason: 'the day came from the cache');
     expect(find.text('1776'), findsOneWidget);
   });
 

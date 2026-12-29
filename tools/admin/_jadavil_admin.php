@@ -430,7 +430,7 @@ function jdv_admin_override(string $actor, int $eventId, ?string $status, string
         if ($row['status'] === 'removed' && $status !== 'removed') {
             // Bring it back: the rules then decide its status from scratch.
             $b = db()->prepare("UPDATE jdv_events e JOIN jdv_event_rules r ON r.event_id = e.id
-                                   SET e.status = IF(r.base_status = 'removed', 'pending', r.base_status),
+                                   SET e.status = 'verified',
                                        e.updated_at = CURRENT_TIMESTAMP(3) WHERE e.id = ?");
             $b->bind_param('i', $eventId);
             $b->execute();

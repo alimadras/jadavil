@@ -283,3 +283,5 @@ class ServerCountries(unittest.TestCase):
         import export_countries
         self.assertEqual(export_countries.OUT.read_text(encoding="utf-8"), export_countries.render(),
                          "re-run tools/wiki_seed/export_countries.py")
+        self.assertEqual(export_countries.DART_OUT.read_text(encoding="utf-8"), export_countries.render_dart(),
+                         "re-run tools/wiki_seed/export_countries.py")

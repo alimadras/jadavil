@@ -32,7 +32,7 @@ class TopRelevantStrip extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Padding(
         padding: EdgeInsets.fromLTRB(4, 6, 4, 6),
-        child: Text('TOP RELEVANT TODAY',
+        child: Text('MOST RELEVANT TODAY',
             style: TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: AppColors.accent)),
       ),
       SizedBox(
@@ -101,5 +101,83 @@ class _TopTile extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// "New in Jadavil" under the most relevant tiles: the newest entries, in
+/// smaller gold-tinted tiles (kind and year only, two lines of title) so
+/// they never read as the day's relevant ones. *See all* opens the Latest page.
+class LatestStrip extends StatelessWidget {
+  const LatestStrip({super.key, required this.events, required this.marked, required this.onTap, this.onSeeAll});
+
+  final List<HistEvent> events;
+  final Set<int> marked;
+  final ValueChanged<HistEvent> onTap;
+  final VoidCallback? onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    if (events.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 10, 0, 2),
+        child: Row(children: [
+          const Icon(Icons.fiber_new, size: 16, color: AppColors.primary),
+          const SizedBox(width: 4),
+          const Expanded(
+            child: Text('NEW IN JADAVIL',
+                style: TextStyle(fontSize: 10.5, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: AppColors.primary)),
+          ),
+          if (onSeeAll != null)
+            TextButton(
+              key: const ValueKey('latest_see_all'),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12)),
+              onPressed: onSeeAll,
+              child: const Text('See all'),
+            ),
+        ]),
+      ),
+      SizedBox(
+        height: 70,
+        child: ListView.separated(
+          key: const ValueKey('latest_strip'),
+          scrollDirection: Axis.horizontal,
+          itemCount: events.length,
+          separatorBuilder: (context, i) => const SizedBox(width: 6),
+          itemBuilder: (context, i) {
+            final e = events[i];
+            return Material(
+              color: AppColors.accent.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                key: ValueKey('new_${e.id}'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => onTap(e),
+                child: Container(
+                  width: 136,
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text('${e.category.label} · ${scrubberLabel(e)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 10, color: AppColors.onSurfaceMuted)),
+                      ),
+                      if (marked.contains(e.id)) const Icon(Icons.check_circle, size: 12, color: AppColors.primary),
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(e.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, height: 1.25, color: AppColors.onSurface)),
+                  ]),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    ]);
   }
 }

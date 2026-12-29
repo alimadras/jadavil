@@ -138,11 +138,15 @@ class _TrackPainter extends CustomPainter {
         Paint()
           ..color = AppColors.divider
           ..strokeWidth = 2);
+    // A whole day can be hundreds of cards: thinner, shorter ticks when packed.
+    final gap = xs.length > 1 ? (xs.last - xs.first) / (xs.length - 1) : 10.0;
+    final dense = gap < 4;
     for (var i = 0; i < xs.length; i++) {
-      canvas.drawLine(Offset(xs[i], y - 6), Offset(xs[i], y + 6),
+      final h = dense && !marked[i] ? 4.0 : 6.0;
+      canvas.drawLine(Offset(xs[i], y - h), Offset(xs[i], y + h),
           Paint()
-            ..color = marked[i] ? AppColors.accent : AppColors.onSurfaceMuted.withValues(alpha: 0.45)
-            ..strokeWidth = marked[i] ? 2.5 : 1.5);
+            ..color = marked[i] ? AppColors.accent : AppColors.onSurfaceMuted.withValues(alpha: dense ? 0.3 : 0.45)
+            ..strokeWidth = dense ? (marked[i] ? 1.5 : 1.0) : (marked[i] ? 2.5 : 1.5));
     }
     canvas.drawCircle(Offset(thumb, y), 8, Paint()..color = AppColors.primary);
     canvas.drawCircle(Offset(thumb, y), 8,

@@ -5,13 +5,16 @@ import 'package:jadavil/calendar/hijri.dart';
 import 'package:jadavil/models/event.dart';
 import 'package:jadavil/pages/event_detail.dart';
 import 'package:jadavil/services/calendar_service.dart';
+import 'package:jadavil/personal/personal_rank.dart';
 import 'package:jadavil/services/dbhelper.dart';
+import 'package:jadavil/services/home_place_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/hijri_date_picker.dart';
 import 'package:jadavil/widgets/quick_engage.dart';
+import 'package:jadavil/pages/latest.dart';
 import 'package:jadavil/pages/search.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/widgets/top_cards.dart';
@@ -24,7 +27,7 @@ import 'package:jadavil/widgets/year_scrubber.dart';
 /// [SyncService.loadDay]); pull to force a refresh.
 ///
 /// The default view is a **deck**: one card at a time with the call to
-/// action under it (relevant to me / not for me, plus translate, I was
+/// action under it (interesting / not interesting, plus translate, I was
 /// there, not true, other date). Marking moves on to the next unmarked
 /// card; a progress bar counts the day's marks. The list view shows the
 /// whole day at once. Everything else (comments, sources, stars) is on the
@@ -54,14 +57,19 @@ class _TodayState extends State<Today> {
   /// Only the gated Fatimid events (approved readers, main Today page).
   bool _fatimidOnly = false;
 
-  /// General events in the daily deck: the most relevant ones. Every Fatimid
-  /// event of the day is in it too. The list view shows the whole day.
-  static const deckGeneral = 20;
+  /// How many of the day's most relevant events the small tiles show.
+  static const topCount = 20;
   final _deck = PageController();
   int _page = 0;
   bool _loading = true;
   String? _error;
   int _generation = 0;
+
+  /// What the reader's marks and country say they like (personal ranking).
+  ReaderProfile _profile = ReaderProfile();
+
+  /// The newest entries, for the "New in Jadavil" strip (online only).
+  List<HistEvent> _latest = const [];
 
   final _calendar = CalendarService.instance.calendar;
   final _basis = CalendarService.instance.todayBasis;
@@ -72,14 +80,41 @@ class _TodayState extends State<Today> {
     _calendar.addListener(_load);
     _basis.addListener(_load);
     DBHelper.instance.changes.addListener(_requery);
+    HomePlaceService.instance.choice.addListener(_rebuildProfile);
     _load();
+    _loadLatest();
+    _rebuildProfile();
   }
+
+  Future<void> _loadLatest() async {
+    try {
+      final p = await SyncService.instance.loadLatest(
+          limit: 10, sections: widget.section == null ? null : [widget.section!]);
+      if (mounted) setState(() => _latest = p.events);
+    } catch (_) {
+      // Offline: the strip just stays hidden.
+    }
+  }
+
+  /// Re-learn the reader's taste from every mark on this phone.
+  Future<void> _rebuildProfile() async {
+    final marks = await DBHelper.instance.relevanceMarks();
+    final events = await DBHelper.instance.eventsByIds(marks.keys);
+    final home = HomePlaceService.instance.place;
+    if (!mounted) return;
+    setState(() => _profile = ReaderProfile.build(
+        marks: marks, markedEvents: events, homeCountry: home?.$1, homeRegion: home?.$2));
+  }
+
+  void _openLatest() => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => LatestPage(section: widget.section)));
 
   @override
   void dispose() {
     _calendar.removeListener(_load);
     _basis.removeListener(_load);
     DBHelper.instance.changes.removeListener(_requery);
+    HomePlaceService.instance.choice.removeListener(_rebuildProfile);
     _deck.dispose();
     super.dispose();
   }
@@ -137,9 +172,8 @@ class _TodayState extends State<Today> {
   List<HistEvent> get _shown {
     final l = _all;
     if (_listView) return l;
-    final fatimid = [for (final e in l) if (e.section == 'fatimid') e];
-    final general = [for (final e in l) if (e.section != 'fatimid') e];
-    return [...fatimid, ...topRelevant(general, count: deckGeneral)]..sort(compareChronological);
+    // The deck holds the whole day (after the filters): every card can be marked.
+    return [...l]..sort(compareChronological);
   }
 
   bool get _fatimidFilter =>
@@ -162,6 +196,7 @@ class _TodayState extends State<Today> {
   /// else the "all marked" page at the end.
   void _onMarked(HistEvent e, int score) {
     setState(() => _marks = {..._marks, e.id: score});
+    _rebuildProfile();
     final shown = _shown;
     final here = shown.indexWhere((x) => x.id == e.id);
     var next = -1;
@@ -271,9 +306,6 @@ class _TodayState extends State<Today> {
     }
     final marked = shown.where((e) => _marks.containsKey(e.id)).length;
     final fatimidCount = _events.where((e) => e.section == 'fatimid').length;
-    final dayTotal = _all.length;
-    final capped = !_listView && dayTotal > shown.length;
-    final deckFatimid = shown.where((e) => e.section == 'fatimid').length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -396,29 +428,6 @@ class _TodayState extends State<Today> {
                   style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
             ]),
           ),
-        if (capped)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
-            child: Row(children: [
-              Expanded(
-                child: Text(
-                  deckFatimid > 0
-                      ? 'All $deckFatimid Fatimid + the ${shown.length - deckFatimid} most relevant of $dayTotal events'
-                      : 'The ${shown.length} most relevant of $dayTotal events',
-                  key: const ValueKey('today_capped'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: AppColors.onSurfaceMuted),
-                ),
-              ),
-              TextButton(
-                key: const ValueKey('today_show_all'),
-                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12)),
-                onPressed: () => setState(() => _listView = true),
-                child: const Text('Show all'),
-              ),
-            ]),
-          ),
         if (_error != null && _events.isNotEmpty) const _OfflineBanner(),
         Expanded(
           child: RefreshIndicator(
@@ -513,7 +522,7 @@ class _TodayState extends State<Today> {
               ),
             ]),
             TopRelevantStrip(
-              events: topRelevant(shown, except: e.id),
+              events: personalTop(shown, _profile, marks: _marks, except: e.id, count: topCount),
               marked: _marks.keys.toSet(),
               onTap: (t) {
                 final j = shown.indexWhere((x) => x.id == t.id);
@@ -521,6 +530,19 @@ class _TodayState extends State<Today> {
                   _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
                 }
               },
+            ),
+            LatestStrip(
+              events: _latest,
+              marked: _marks.keys.toSet(),
+              onTap: (t) {
+                final j = shown.indexWhere((x) => x.id == t.id);
+                if (j >= 0 && _deck.hasClients) {
+                  _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+                } else {
+                  open(t);
+                }
+              },
+              onSeeAll: _openLatest,
             ),
           ]),
         );

@@ -65,7 +65,6 @@ jdv_admin_head('Seed queue', 'candidates');
   <?= jdv_csrf_field() ?>
   <div class="toolbar">
     <button class="btn primary" name="action" value="publish">Publish selected</button>
-    <button class="btn" name="action" value="publish_verified">Publish as verified</button>
     <button class="btn danger" name="action" value="reject" onclick="return confirm('Reject the selected rows?')">Reject selected</button>
     <input type="text" name="note" placeholder="Reason (shown to readers who submitted)" maxlength="500" style="min-width:260px">
     <label class="muted"><input type="checkbox" onclick="for (const b of document.querySelectorAll('input[name=&quot;ids[]&quot;]')) b.checked = this.checked"> all on this page</label>
