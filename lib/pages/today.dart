@@ -12,6 +12,7 @@ import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/hijri_date_picker.dart';
 import 'package:jadavil/widgets/quick_engage.dart';
+import 'package:jadavil/widgets/top_cards.dart';
 import 'package:jadavil/widgets/year_scrubber.dart';
 
 /// "This day in history": the day's dual date, the Western/Hijri basis
@@ -437,6 +438,16 @@ class _TodayState extends State<Today> {
                 ),
               ),
             ]),
+            TopRelevantStrip(
+              events: topRelevant(shown, except: e.id),
+              marked: _marks.keys.toSet(),
+              onTap: (t) {
+                final j = shown.indexWhere((x) => x.id == t.id);
+                if (j >= 0 && _deck.hasClients) {
+                  _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+                }
+              },
+            ),
           ]),
         );
       },

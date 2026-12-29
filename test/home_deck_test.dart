@@ -189,4 +189,22 @@ void main() {
       expect(current(tester), dated.first['id'], reason: 'left end = the oldest event');
     }
   });
+  testWidgets('top relevant tiles under the card bring that event up', (tester) async {
+    await pumpDeck(tester);
+    final here = current(tester);
+    expect(find.text('TOP RELEVANT TODAY'), findsOneWidget);
+    expect(find.byKey(ValueKey('top_$here')), findsNothing, reason: 'not the card in view');
+    final ranked = [for (final e in fixture) if (e['id'] != here) e]..sort((a, b) {
+        final sa = a['selected'] == true, sb = b['selected'] == true;
+        if (sa != sb) return sa ? -1 : 1;
+        final r = ((b['relevance'] as num?) ?? 0).compareTo((a['relevance'] as num?) ?? 0);
+        return r != 0 ? r : (a['id'] as int).compareTo(b['id'] as int);
+      });
+    final top = ranked.first['id'] as int;
+    await tester.ensureVisible(find.byKey(ValueKey('top_$top')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('top_$top')));
+    await tester.pumpAndSettle();
+    expect(current(tester), top, reason: 'the tapped tile is now the main card');
+  });
 }
