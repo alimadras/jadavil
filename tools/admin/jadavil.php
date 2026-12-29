@@ -1,0 +1,31 @@
+<?php
+// Jadavil admin: overview. Deploy to horizons/admin/jadavil.php.
+declare(strict_types=1);
+require_once __DIR__ . '/_jadavil_admin.php';
+require_once __DIR__ . '/_jadavil_admin_layout.php';
+
+$actor = jdv_admin_actor();
+$c = jdv_admin_counts();
+jdv_admin_head('Overview', 'home');
+?>
+<h2>Overview</h2>
+<div class="cards">
+  <div class="card"><div class="muted">Waiting in the seed queue</div><div class="kpi"><?= number_format($c['candidates']) ?></div>
+    <div class="muted"><?= number_format($c['candidates_no_place']) ?> without a place · <a href="jadavil_candidates.php">review</a></div></div>
+  <div class="card"><div class="muted">Reported comments</div><div class="kpi"><?= number_format($c['reports']) ?></div>
+    <div class="muted"><a href="jadavil_reports.php">review</a></div></div>
+  <div class="card"><div class="muted">Disputed events</div><div class="kpi"><?= number_format($c['disputed']) ?></div>
+    <div class="muted"><?= number_format($c['overrides']) ?> overridden · <a href="jadavil_events.php">review</a></div></div>
+  <div class="card"><div class="muted">Published events</div><div class="kpi"><?= number_format($c['events']) ?></div></div>
+  <div class="card"><div class="muted">Readers</div><div class="kpi"><?= number_format($c['readers']) ?></div>
+    <div class="muted"><?= number_format($c['engagements_today']) ?> engagements today</div></div>
+</div>
+<h3>Recent admin actions</h3>
+<table>
+  <tr><th>When</th><th>Who</th><th>Action</th><th>Target</th></tr>
+  <?php foreach (jdv_admin_recent_log() as $l): ?>
+    <tr><td class="muted"><?= h($l['at']) ?></td><td><?= h($l['actor']) ?></td><td><?= h($l['action']) ?></td><td><?= h($l['target']) ?></td></tr>
+  <?php endforeach; ?>
+</table>
+<p class="muted">Signed in as <?= h($actor) ?>. Thresholds live in <code>JDV_RULES</code> (admin/_jadavil_rules.php).</p>
+<?php jdv_admin_foot();

@@ -107,7 +107,8 @@ function jdv_apply_rules(int $eventId): string {
 
     $all = db()->prepare(
         "SELECT id, user_id, kind, ukey, score, body, lang, alt_jdn, extra, status
-           FROM jdv_engagements WHERE event_id = ? AND kind IN ('verdict', 'witness', 'translation', 'alt_date')");
+           FROM jdv_engagements WHERE event_id = ? AND status = 'visible'
+            AND kind IN ('verdict', 'witness', 'translation', 'alt_date')");
     $all->bind_param('i', $eventId);
     $rows = fetch_all($all);
     $weights = jdv_weights(array_column($rows, 'user_id'));

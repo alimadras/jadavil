@@ -14,9 +14,12 @@ Run: python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'
 """
 from __future__ import annotations
 
+import base64
 import copy
+import http.cookiejar
 import http.server
 import json
+import re
 import threading
 import urllib.parse
 import os
@@ -148,8 +151,9 @@ class ApiTest(unittest.TestCase):
         cls.root = Path(tempfile.mkdtemp(prefix="jdv-api-"))
         (cls.root / "admin").mkdir()
         shutil.copy(TOOLS / "jadavil_api.php", cls.root)
-        for f in (TOOLS / "admin").glob("_jadavil_*.php"):
-            shutil.copy(f, cls.root / "admin")
+        for pattern in ("_jadavil_*.php", "jadavil*.php"):
+            for f in (TOOLS / "admin").glob(pattern):
+                shutil.copy(f, cls.root / "admin")
         apple = subprocess.run(["php", "-r", APPLE_KEYS_PHP[len("<?php"):]],
                                capture_output=True, text=True, check=True)
         cls.apple = json.loads(apple.stdout)
@@ -1011,6 +1015,161 @@ class ApiTest(unittest.TestCase):
         # Votes only go to translations / other dates.
         self.assertEqual(self.call({"op": "vote", "engagement_id": cid}, token=self.T10)[0], 404)
 
+
+    # ---- admin pages (Phase 4) ----
+
+    def admin(self, page, form=None, *, auth=True, csrf=True, query=""):
+        """GET (or POST `form` to) horizons/admin/<page>; returns (status, html)."""
+        if not hasattr(self, "_jar"):
+            self._jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self._jar))
+        url = f"http://127.0.0.1:{self.port}/admin/{page}{query}"
+        headers = {}
+        if auth:
+            headers["Authorization"] = "Basic " + base64.b64encode(b"keeper:pw").decode()
+        data = None
+        if form is not None:
+            form = list(form.items()) if isinstance(form, dict) else list(form)
+            if csrf:
+                html = self.admin(page, query=query)[1]
+                form.append(("csrf", re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)))
+            data = urllib.parse.urlencode(form).encode()
+        req = urllib.request.Request(url, data=data, headers=headers)
+        try:
+            with opener.open(req, timeout=60) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            body = e.read().decode()
+            e.close()
+            return e.code, body
+
+    def engagement_id(self, uid, eid, kind):
+        return int(self.sql(f"SELECT id FROM jdv_engagements WHERE user_id = {uid} AND event_id = {eid} "
+                            f"AND kind = '{kind}' ORDER BY id DESC LIMIT 1")[0]["id"])
+
+    def log_actions(self):
+        return [r["action"] for r in self.sql("SELECT action FROM jdv_admin_log ORDER BY id")]
+
+    def test_70_admin_pages_need_the_password(self):
+        status, body = self.admin("jadavil.php", auth=False)
+        self.assertEqual(status, 403)
+        self.assertIn("TRUST_HTACCESS", body)
+        for page in ("jadavil.php", "jadavil_candidates.php", "jadavil_reports.php",
+                     "jadavil_events.php", "jadavil_readers.php"):
+            status, body = self.admin(page)
+            self.assertEqual(status, 200, page)
+            self.assertIn("Jadavil · Admin", body)
+            self.assertNotIn("Warning", body, page)
+            self.assertNotIn("Fatal", body, page)
+        # A post without the form token changes nothing.
+        status, _ = self.admin("jadavil_reports.php", {"action": "hide", "ids[]": "1"}, csrf=False)
+        self.assertEqual(status, 400)
+
+    def test_71_admin_seed_queue(self):
+        picked = [copy.deepcopy(r) for r in self.rows if r["category"] == "event"][:3]
+        for i, r in enumerate(picked):
+            r["external_id"] = f"admin-queue:{i}"
+        self.submit(picked)
+        ids = [int(r["id"]) for r in self.sql(
+            "SELECT id FROM jdv_seed_candidates WHERE external_id LIKE 'admin-queue:%' AND status = 'new' "
+            "AND jdn IS NOT NULL ORDER BY id")]
+        self.assertEqual(len(ids), 3)
+        status, html = self.admin("jadavil_candidates.php", query="?month=12&day=26")
+        self.assertEqual(status, 200)
+        self.assertIn(f'value="{ids[0]}"', html)
+        # Place by hand.
+        self.sql(f"UPDATE jdv_seed_candidates SET needs_location = 1, place_name = NULL WHERE id = {ids[2]}")
+        self.admin("jadavil_candidates.php", {"action": "place", "id": ids[2], "place_name": "Mandu",
+                                              "place_country": "India", "place_area": ""})
+        c = self.sql(f"SELECT place_name, needs_location, place_method FROM jdv_seed_candidates WHERE id = {ids[2]}")[0]
+        self.assertEqual((c["place_name"], int(c["needs_location"]), c["place_method"]), ("Mandu", 0, "admin"))
+        # Publish one as pending, one as verified; reject the third.
+        self.admin("jadavil_candidates.php", [("action", "publish"), ("ids[]", ids[0])])
+        status, html = self.admin("jadavil_candidates.php",
+                                  [("action", "publish_verified"), ("ids[]", ids[1])])
+        self.assertIn("Published as verified 1.", html, "flash after the redirect")
+        self.admin("jadavil_candidates.php", [("action", "reject"), ("ids[]", ids[2])])
+        rows = {int(r["id"]): r for r in self.sql(
+            "SELECT c.id, c.status, e.status AS ev FROM jdv_seed_candidates c "
+            f"LEFT JOIN jdv_events e ON e.id = c.merged_into WHERE c.id IN ({','.join(map(str, ids))})")}
+        self.assertEqual(rows[ids[0]]["status"], "seeded")
+        self.assertIn(rows[ids[0]]["ev"], ("pending", "verified"))
+        self.assertEqual((rows[ids[1]]["status"], rows[ids[1]]["ev"]), ("seeded", "verified"))
+        self.assertEqual(rows[ids[2]]["status"], "rejected")
+        log = self.log_actions()
+        for a in ("candidate.place", "candidates.publish", "candidates.publish_verified", "candidates.reject"):
+            self.assertIn(a, log)
+
+    def test_72_admin_reports_and_clawback(self):
+        eid = self.rules_setup()
+        r = self.engage([{"event_id": eid, "kind": "comment", "client_id": "c0ffee00-0000-4000-8000-00000000spam", "text": "buy now"}],
+                        token=self.T10)[1]
+        self.assertTrue(r["results"][0]["ok"], r)
+        gid = self.engagement_id(10, eid, "comment")
+        self.assertEqual(self.call({"op": "flag", "engagement_id": gid, "reason": "spam"},
+                                   token=PLAIN_TOKEN)[1]["hidden"], False)
+        before = int(self.sql("SELECT points FROM jdv_profiles WHERE user_id = 10")[0]["points"])
+        status, html = self.admin("jadavil_reports.php")
+        self.assertIn("buy now", html)
+        self.admin("jadavil_reports.php", [("action", "hide_clawback"), ("ids[]", gid)])
+        after = int(self.sql("SELECT points FROM jdv_profiles WHERE user_id = 10")[0]["points"])
+        self.assertEqual(after, before - 2)
+        texts = [i.get("text") for i in self.call({"op": "discussion", "event_id": eid})[1]["items"]]
+        self.assertNotIn("buy now", texts)
+        # Twice takes nothing more.
+        self.admin("jadavil_reports.php", [("action", "hide_clawback"), ("ids[]", gid)])
+        self.assertEqual(int(self.sql("SELECT points FROM jdv_profiles WHERE user_id = 10")[0]["points"]), after)
+        self.assertEqual(self.engage_stats(eid), 0)
+        # Restore clears the reports.
+        self.admin("jadavil_reports.php", [("action", "restore"), ("ids[]", gid)])
+        texts = [i.get("text") for i in self.call({"op": "discussion", "event_id": eid})[1]["items"]]
+        self.assertIn("buy now", texts)
+        self.assertEqual(int(self.sql(f"SELECT COUNT(*) AS n FROM jdv_flags WHERE engagement_id = {gid} "
+                                      "AND cleared = 0")[0]["n"]), 0)
+        self.assertEqual(self.engage_stats(eid), 1)
+
+    def engage_stats(self, eid):
+        return self.ev(eid)["engagement"]["comments"]
+
+    def test_73_admin_override(self):
+        eid = self.rules_setup()
+        self.say(eid, True, PLAIN_TOKEN)
+        self.admin("jadavil_events.php", {"id": eid, "status": "verified", "note": "checked in two chronicles"})
+        self.assertEqual(self.ev(eid)["status"], "verified")
+        status, html = self.admin("jadavil_events.php", query="?view=overridden")
+        self.assertIn("checked in two chronicles", html)
+        # The community cannot move it while overridden.
+        self.say(eid, False, USER_TOKEN)
+        self.assertEqual(self.ev(eid)["status"], "verified")
+        # Remove: gone from reads, tombstoned in refresh.
+        self.admin("jadavil_events.php", {"id": eid, "status": "removed", "note": ""})
+        self.assertEqual(self.call({"op": "event", "id": eid})[0], 404)
+        self.assertIn(eid, self.refresh_all()[1])
+        # Clear: back, and the community decides (the admin's 'not true' disputes it).
+        self.admin("jadavil_events.php", {"id": eid, "status": "clear", "note": ""})
+        self.assertEqual(self.ev(eid)["status"], "disputed")
+        self.assertEqual(self.log_actions()[-3:], ["event.override", "event.override", "event.override_clear"])
+        # Removed -> verified directly also brings it back.
+        self.admin("jadavil_events.php", {"id": eid, "status": "removed", "note": ""})
+        self.admin("jadavil_events.php", {"id": eid, "status": "verified", "note": ""})
+        self.assertEqual(self.ev(eid)["status"], "verified")
+        self.admin("jadavil_events.php", {"id": eid, "status": "clear", "note": ""})
+
+    def test_74_admin_reader_reverse(self):
+        eid = self.rules_setup()
+        r = self.engage([{"event_id": eid, "kind": "verdict", "value": False,
+                          "source": {"title": "Made up"}}], token=self.T11)[1]
+        self.assertTrue(r["results"][0]["ok"], r)
+        gid = self.engagement_id(11, eid, "verdict")
+        self.assertEqual(int(self.sql("SELECT points FROM jdv_profiles WHERE user_id = 11")[0]["points"]), 5)
+        status, html = self.admin("jadavil_readers.php", query="?q=11")
+        self.assertIn('href="?id=11"', html)
+        status, html = self.admin("jadavil_readers.php", query="?id=11")
+        self.assertIn(f'value="{gid}"', html)
+        status, html = self.admin("jadavil_readers.php", [("ids[]", gid)], query="?id=11")
+        self.assertIn("took back 5 point(s)", html)
+        self.assertEqual(int(self.sql("SELECT points FROM jdv_profiles WHERE user_id = 11")[0]["points"]), 0)
+        self.assertEqual(self.ev(eid)["engagement"]["verdict_false"], 0)
 
 if __name__ == "__main__":
     unittest.main()

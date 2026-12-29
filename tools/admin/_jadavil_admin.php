@@ -1,0 +1,440 @@
+<?php
+// Admin page logic (Phase 4). The pages (jadavil*.php) only render and
+// dispatch; every change goes through a function here and is written to
+// jdv_admin_log. Deploy to horizons/admin/.
+//
+// horizons/admin/ is shared with Lisanish (its .htaccess asks for Basic
+// auth), so every Jadavil admin file is prefixed "jadavil". As a second
+// guard the pages refuse to run unless the web server authenticated the
+// request. Some hosts run PHP so that it cannot see the Basic-auth user
+// even though Apache checked the password: there, once you have seen the
+// password prompt work, set $JADAVIL_ADMIN_TRUST_HTACCESS = true.
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/db_config.php';
+require_once __DIR__ . '/_jadavil_db.php';
+require_once __DIR__ . '/_jadavil_calendar.php';
+require_once __DIR__ . '/_jadavil_events.php';
+require_once __DIR__ . '/_jadavil_auth.php';
+require_once __DIR__ . '/_jadavil_engage.php';
+require_once __DIR__ . '/_jadavil_rules.php';
+
+const ADMIN_PAGE = 50;
+const OVERRIDE_STATUSES = ['verified', 'disputed', 'pending', 'removed'];
+
+/** Who is acting (the Basic-auth user), or a 403. */
+function jdv_admin_actor(): string {
+    global $JADAVIL_ADMIN_TRUST_HTACCESS;
+    // Before any output: the flash and CSRF token live in the session.
+    if (session_status() === PHP_SESSION_NONE) session_start();
+    header('X-Frame-Options: DENY');
+    header('Cache-Control: no-store');
+    foreach (['PHP_AUTH_USER', 'REMOTE_USER', 'REDIRECT_REMOTE_USER'] as $k) {
+        $v = $_SERVER[$k] ?? '';
+        if (is_string($v) && $v !== '') return mb_substr($v, 0, 32);
+    }
+    if (!empty($JADAVIL_ADMIN_TRUST_HTACCESS)) return 'admin';
+    http_response_code(403);
+    exit('Forbidden: no admin password was checked for this request. The page must sit behind '
+       . 'horizons/admin/.htaccess. If the password prompt does appear and you still see this, '
+       . 'set $JADAVIL_ADMIN_TRUST_HTACCESS = true; in db_config.php.');
+}
+
+function jdv_admin_log(string $actor, string $action, string $target, array $detail = []): void {
+    $d = jdv_json($detail);
+    $stmt = db()->prepare("INSERT INTO jdv_admin_log (actor, action, target, detail) VALUES (?, ?, ?, ?)");
+    $stmt->bind_param('ssss', $actor, $action, $target, $d);
+    $stmt->execute();
+    $stmt->close();
+}
+
+// ---- CSRF (own session key: the session is shared with Lisanish admin) ----
+
+function jdv_csrf_token(): string {
+    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (empty($_SESSION['jdv_csrf'])) $_SESSION['jdv_csrf'] = bin2hex(random_bytes(32));
+    return $_SESSION['jdv_csrf'];
+}
+
+function jdv_csrf_field(): string {
+    return '<input type="hidden" name="csrf" value="' . htmlspecialchars(jdv_csrf_token()) . '">';
+}
+
+function jdv_csrf_check(): void {
+    $sent = $_POST['csrf'] ?? '';
+    if (!is_string($sent) || !hash_equals(jdv_csrf_token(), $sent)) {
+        http_response_code(400);
+        exit('Bad or expired form token. Go back, reload the page and try again.');
+    }
+}
+
+function jdv_post_ids(): array {
+    $ids = $_POST['ids'] ?? [];
+    if (!is_array($ids)) $ids = [$ids];
+    return array_values(array_unique(array_filter(array_map('intval', $ids), function ($i) { return $i > 0; })));
+}
+
+// ---- dashboard ----
+
+function jdv_admin_counts(): array {
+    $one = function (string $sql): int { return (int)db()->query($sql)->fetch_row()[0]; };
+    return [
+        'candidates' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new'"),
+        'candidates_no_place' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new' AND needs_location = 1"),
+        'reports' => $one("SELECT COUNT(DISTINCT engagement_id) FROM jdv_flags WHERE cleared = 0"),
+        'disputed' => $one("SELECT COUNT(*) FROM jdv_events WHERE status = 'disputed'"),
+        'overrides' => $one("SELECT COUNT(*) FROM jdv_event_rules WHERE override_status IS NOT NULL"),
+        'events' => $one("SELECT COUNT(*) FROM jdv_events WHERE status <> 'removed'"),
+        'readers' => $one("SELECT COUNT(*) FROM jdv_profiles"),
+        'engagements_today' => $one("SELECT COUNT(*) FROM jdv_engagements WHERE created_at >= CURDATE()"),
+    ];
+}
+
+function jdv_admin_recent_log(int $limit = 20): array {
+    $stmt = db()->prepare("SELECT actor, action, target, detail, DATE_FORMAT(at, '%Y-%m-%d %H:%i') AS at
+                             FROM jdv_admin_log ORDER BY id DESC LIMIT ?");
+    $stmt->bind_param('i', $limit);
+    return fetch_all($stmt);
+}
+
+// ---- candidates (the seed review queue) ----
+
+/**
+ * Filters: category, month + day, place ('missing' | 'has' | ''),
+ * max_confidence, q (title contains). Newest-scraped days first is not
+ * meaningful, so: lowest confidence last, by date of year.
+ */
+function jdv_admin_candidates(array $f, int $offset): array {
+    $where = ["c.status = 'new'"];
+    $types = '';
+    $vals = [];
+    if (in_array($f['category'] ?? '', ['event', 'birth', 'death', 'observance'], true)) {
+        $where[] = 'c.category = ?'; $types .= 's'; $vals[] = $f['category'];
+    }
+    if (($f['month'] ?? 0) >= 1 && ($f['month'] ?? 0) <= 12) {
+        $where[] = 'c.date_month = ?'; $types .= 'i'; $vals[] = (int)$f['month'];
+        if (($f['day'] ?? 0) >= 1 && ($f['day'] ?? 0) <= 31) {
+            $where[] = 'c.date_day = ?'; $types .= 'i'; $vals[] = (int)$f['day'];
+        }
+    }
+    if (($f['place'] ?? '') === 'missing') $where[] = 'c.needs_location = 1';
+    if (($f['place'] ?? '') === 'has') $where[] = 'c.needs_location = 0';
+    if (isset($f['max_confidence']) && $f['max_confidence'] !== '' && is_numeric($f['max_confidence'])) {
+        $where[] = 'c.confidence <= ?'; $types .= 'd'; $vals[] = (float)$f['max_confidence'];
+    }
+    if (($f['q'] ?? '') !== '') {
+        $where[] = 'c.title LIKE ?'; $types .= 's';
+        $vals[] = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], (string)$f['q']) . '%';
+    }
+    $w = implode(' AND ', $where);
+    $count = db()->prepare("SELECT COUNT(*) AS n FROM jdv_seed_candidates c WHERE $w");
+    if ($vals !== []) jdv_bind($count, $types, $vals);
+    $total = (int)fetch_one($count)['n'];
+    $stmt = db()->prepare(
+        "SELECT c.id, c.category, c.title, c.summary, c.date_display_year, c.date_month, c.date_day,
+                c.date_precision, c.date_error, c.place_name, c.place_country, c.needs_location,
+                c.confidence, c.sources_json
+           FROM jdv_seed_candidates c WHERE $w
+          ORDER BY c.date_month, c.date_day, c.confidence DESC, c.id LIMIT ? OFFSET ?");
+    jdv_bind($stmt, $types . 'ii', array_merge($vals, [ADMIN_PAGE, $offset]));
+    return ['rows' => fetch_all($stmt), 'total' => $total];
+}
+
+/**
+ * publish: as a pending event (the community then verifies it).
+ * publish_verified: as a verified event. reject: never published.
+ * Returns [done, skipped]. Rows without a usable date are skipped.
+ */
+function jdv_admin_candidate_action(string $actor, string $action, array $ids): array {
+    if ($ids === []) return [0, 0];
+    $ph = jdv_placeholders(count($ids));
+    $types = str_repeat('i', count($ids));
+    if ($action === 'reject') {
+        $stmt = db()->prepare("UPDATE jdv_seed_candidates SET status = 'rejected', reviewed_at = NOW()
+                                WHERE status = 'new' AND id IN ($ph)");
+        jdv_bind($stmt, $types, $ids);
+        $stmt->execute();
+        $n = $stmt->affected_rows;
+        $stmt->close();
+        jdv_admin_log($actor, 'candidates.reject', count($ids) . ' ids', ['ids' => $ids, 'done' => $n]);
+        return [$n, count($ids) - $n];
+    }
+    if (!in_array($action, ['publish', 'publish_verified'], true)) return [0, count($ids)];
+    if ($action === 'publish_verified') {
+        $stmt = db()->prepare("UPDATE jdv_seed_candidates SET status = 'verified' WHERE status = 'new' AND id IN ($ph)");
+        jdv_bind($stmt, $types, $ids);
+        $stmt->execute();
+        $stmt->close();
+    }
+    $r = promote_candidates([
+        'ids' => $ids, 'origin' => null, 'categories' => [], 'min_confidence' => 0.0,
+        'require_place' => false, 'statuses' => ['new', 'verified'], 'month' => null, 'day' => null,
+        'limit' => count($ids),
+    ], ['user_id' => null]);
+    jdv_admin_log($actor, "candidates.$action", count($ids) . ' ids', ['ids' => $ids, 'done' => $r['promoted']]);
+    return [$r['promoted'], count($ids) - $r['promoted']];
+}
+
+/** Give a candidate a place by hand (name + country, optional area). */
+function jdv_admin_set_place(string $actor, int $id, string $name, string $country, string $area): bool {
+    $name = trim($name); $country = trim($country); $area = trim($area);
+    if ($name === '' || mb_strlen($name) > 255 || mb_strlen($country) > 128 || mb_strlen($area) > 255) return false;
+    $country = $country === '' ? null : $country;
+    $area = $area === '' ? null : $area;
+    $precision = $name === $country ? 'country' : 'city';
+    $stmt = db()->prepare(
+        "UPDATE jdv_seed_candidates
+            SET place_name = ?, place_country = ?, place_area = ?, place_precision = ?, place_lat = NULL,
+                place_lng = NULL, place_wikidata = NULL, place_confidence = 1.0, place_method = 'admin',
+                needs_location = 0
+          WHERE id = ? AND status = 'new'");
+    $stmt->bind_param('ssssi', $name, $country, $area, $precision, $id);
+    $stmt->execute();
+    $ok = $stmt->affected_rows === 1;
+    $stmt->close();
+    if ($ok) jdv_admin_log($actor, 'candidate.place', "candidate:$id", ['name' => $name, 'country' => $country]);
+    return $ok;
+}
+
+// ---- reported comments and testimonies ----
+
+/** state: open (flags not cleared) | hidden (currently hidden). */
+function jdv_admin_reports(string $state, int $offset): array {
+    $where = $state === 'hidden' ? "g.status = 'hidden'" : "EXISTS (SELECT 1 FROM jdv_flags f WHERE f.engagement_id = g.id AND f.cleared = 0)";
+    $stmt = db()->prepare(
+        "SELECT g.id, g.user_id, g.event_id, g.kind, g.body, g.status,
+                DATE_FORMAT(g.created_at, '%Y-%m-%d %H:%i') AS created_at, e.title AS event_title,
+                p.alias, u.display_name, u.email,
+                (SELECT COUNT(*) FROM jdv_flags f WHERE f.engagement_id = g.id AND f.cleared = 0) AS flags,
+                (SELECT GROUP_CONCAT(DISTINCT f.reason) FROM jdv_flags f WHERE f.engagement_id = g.id AND f.cleared = 0) AS reasons
+           FROM jdv_engagements g
+           JOIN users u ON u.id = g.user_id
+           LEFT JOIN jdv_profiles p ON p.user_id = g.user_id
+           LEFT JOIN jdv_events e ON e.id = g.event_id
+          WHERE g.kind IN ('comment', 'witness') AND $where
+          ORDER BY flags DESC, g.id DESC LIMIT ? OFFSET ?");
+    $lim = ADMIN_PAGE;
+    $stmt->bind_param('ii', $lim, $offset);
+    $rows = fetch_all($stmt);
+    foreach ($rows as &$r) {
+        $f = db()->prepare("SELECT user_id FROM jdv_flags WHERE engagement_id = ? AND cleared = 0");
+        $gid = (int)$r['id'];
+        $f->bind_param('i', $gid);
+        $r['flag_weight'] = round(array_sum(jdv_weights(array_column(fetch_all($f), 'user_id'))), 2);
+    }
+    unset($r);
+    return $rows;
+}
+
+/**
+ * Take back every point an engagement earned its author (once): a
+ * negative 'clawback' ledger row, and the profile total follows.
+ */
+function jdv_clawback(int $engagementId): int {
+    $g = jdv_engagement_row($engagementId);
+    if ($g === null) return 0;
+    $uid = (int)$g['user_id'];
+    $s = db()->prepare("SELECT COALESCE(SUM(points), 0) AS p FROM jdv_points_ledger
+                         WHERE engagement_id = ? AND user_id = ? AND reason <> 'clawback'");
+    $s->bind_param('ii', $engagementId, $uid);
+    $earned = (int)fetch_one($s)['p'];
+    if ($earned <= 0) return 0;
+    $neg = -$earned;
+    $kind = $g['kind'];
+    $eid = (int)$g['event_id'];
+    $ins = db()->prepare(
+        "INSERT IGNORE INTO jdv_points_ledger (user_id, kind, event_id, engagement_id, reason, points, created_at)
+         VALUES (?, ?, ?, ?, 'clawback', ?, UTC_TIMESTAMP())");
+    $ins->bind_param('isiii', $uid, $kind, $eid, $engagementId, $neg);
+    $ins->execute();
+    $new = $ins->affected_rows === 1;
+    $ins->close();
+    if (!$new) return 0;
+    $up = db()->prepare("UPDATE jdv_profiles SET points = points + ? WHERE user_id = ?");
+    $up->bind_param('ii', $neg, $uid);
+    $up->execute();
+    $up->close();
+    return $earned;
+}
+
+function jdv_set_engagement_status(int $id, string $status): void {
+    $stmt = db()->prepare("UPDATE jdv_engagements SET status = ? WHERE id = ?");
+    $stmt->bind_param('si', $status, $id);
+    $stmt->execute();
+    $stmt->close();
+}
+
+/** restore | hide | hide_clawback, on reported engagements. */
+function jdv_admin_report_action(string $actor, string $action, array $ids): int {
+    $n = 0;
+    foreach ($ids as $id) {
+        $g = jdv_engagement_row($id);
+        if ($g === null) continue;
+        db()->begin_transaction();
+        try {
+            if ($action === 'restore') {
+                jdv_set_engagement_status($id, 'visible');
+                $c = db()->prepare("UPDATE jdv_flags SET cleared = 1 WHERE engagement_id = ?");
+                $c->bind_param('i', $id);
+                $c->execute();
+                $c->close();
+            } elseif ($action === 'hide' || $action === 'hide_clawback') {
+                jdv_set_engagement_status($id, 'hidden');
+                if ($action === 'hide_clawback') jdv_clawback($id);
+            } else {
+                db()->rollback();
+                continue;
+            }
+            jdv_refresh_event_stats((int)$g['event_id']);
+            jdv_apply_rules((int)$g['event_id']);
+            db()->commit();
+            $n++;
+        } catch (Throwable $e) {
+            db()->rollback();
+            throw $e;
+        }
+    }
+    jdv_admin_log($actor, "reports.$action", count($ids) . ' ids', ['ids' => $ids, 'done' => $n]);
+    return $n;
+}
+
+// ---- events: disputed, contested, overridden ----
+
+/** view: disputed | contested (votes both ways) | overridden; or one event by id. */
+function jdv_admin_events(string $view, string $q, int $offset): array {
+    $select = "SELECT e.id, e.title, e.status, e.category, e.date_display_year, e.date_month, e.date_day,
+                      r.base_status, r.override_status, r.override_by, r.override_note,
+                      DATE_FORMAT(r.override_at, '%Y-%m-%d') AS override_at,
+                      r.true_weight, r.false_weight, r.alt_dates, s.relevance_votes, s.comments, e.witness_count
+                 FROM jdv_events e
+                 LEFT JOIN jdv_event_rules r ON r.event_id = e.id
+                 LEFT JOIN jdv_event_stats s ON s.event_id = e.id";
+    if (ctype_digit($q) && $q !== '') {
+        $stmt = db()->prepare("$select WHERE e.id = ?");
+        $id = (int)$q;
+        $stmt->bind_param('i', $id);
+        return fetch_all($stmt);
+    }
+    if ($view === 'overridden') $where = 'r.override_status IS NOT NULL';
+    elseif ($view === 'contested') $where = "r.true_weight > 0 AND r.false_weight > 0 AND e.status <> 'removed'";
+    else $where = "e.status = 'disputed'";
+    $types = 'ii';
+    $vals = [ADMIN_PAGE, $offset];
+    if ($q !== '') {
+        $where .= ' AND e.title LIKE ?';
+        $types = 's' . $types;
+        array_unshift($vals, '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%');
+    }
+    $stmt = db()->prepare("$select WHERE $where ORDER BY (COALESCE(r.true_weight,0) + COALESCE(r.false_weight,0)) DESC, e.id
+                           LIMIT ? OFFSET ?");
+    jdv_bind($stmt, $types, $vals);
+    return fetch_all($stmt);
+}
+
+/**
+ * Set (or with $status null, clear) the admin override of an event's
+ * status, with a note. 'removed' withdraws the event: clients drop it on
+ * their next refresh. Clearing brings a removed event back.
+ */
+function jdv_admin_override(string $actor, int $eventId, ?string $status, string $note): bool {
+    if ($status !== null && !in_array($status, OVERRIDE_STATUSES, true)) return false;
+    $ev = db()->prepare("SELECT status FROM jdv_events WHERE id = ?");
+    $ev->bind_param('i', $eventId);
+    $row = fetch_one($ev);
+    if ($row === null) return false;
+    $note = mb_substr(trim($note), 0, 500);
+    db()->begin_transaction();
+    try {
+        jdv_apply_rules($eventId);  // makes sure the rules row exists
+        $stmt = db()->prepare(
+            "UPDATE jdv_event_rules SET override_status = ?, override_by = ?, override_note = ?,
+                    override_at = IF(? IS NULL, NULL, NOW()) WHERE event_id = ?");
+        $by = $status === null ? null : $actor;
+        $n = $status === null ? null : ($note === '' ? null : $note);
+        $stmt->bind_param('ssssi', $status, $by, $n, $status, $eventId);
+        $stmt->execute();
+        $stmt->close();
+        if ($row['status'] === 'removed' && $status !== 'removed') {
+            // Bring it back: the rules then decide its status from scratch.
+            $b = db()->prepare("UPDATE jdv_events e JOIN jdv_event_rules r ON r.event_id = e.id
+                                   SET e.status = IF(r.base_status = 'removed', 'pending', r.base_status),
+                                       e.updated_at = CURRENT_TIMESTAMP(3) WHERE e.id = ?");
+            $b->bind_param('i', $eventId);
+            $b->execute();
+            $b->close();
+        }
+        jdv_apply_rules($eventId);
+        db()->commit();
+    } catch (Throwable $e) {
+        db()->rollback();
+        throw $e;
+    }
+    jdv_admin_log($actor, $status === null ? 'event.override_clear' : 'event.override', "event:$eventId",
+                  ['status' => $status, 'note' => $note]);
+    return true;
+}
+
+// ---- readers ----
+
+function jdv_admin_find_readers(string $q): array {
+    if ($q === '') return [];
+    if (ctype_digit($q)) {
+        $stmt = db()->prepare("SELECT u.id, u.email, u.display_name, p.alias, p.points, p.leaderboard_visible
+                                 FROM users u JOIN jdv_profiles p ON p.user_id = u.id WHERE u.id = ?");
+        $id = (int)$q;
+        $stmt->bind_param('i', $id);
+        return fetch_all($stmt);
+    }
+    $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+    $stmt = db()->prepare("SELECT u.id, u.email, u.display_name, p.alias, p.points, p.leaderboard_visible
+                             FROM users u JOIN jdv_profiles p ON p.user_id = u.id
+                            WHERE u.email LIKE ? OR u.display_name LIKE ? OR p.alias LIKE ?
+                            ORDER BY p.points DESC LIMIT 50");
+    $stmt->bind_param('sss', $like, $like, $like);
+    return fetch_all($stmt);
+}
+
+/** A reader's points by kind and their latest engagements with points. */
+function jdv_admin_reader(int $userId): ?array {
+    $found = jdv_admin_find_readers((string)$userId);
+    if ($found === []) return null;
+    $byKind = db()->prepare("SELECT kind, SUM(points) AS points, COUNT(*) AS n FROM jdv_points_ledger
+                              WHERE user_id = ? GROUP BY kind ORDER BY points DESC");
+    $byKind->bind_param('i', $userId);
+    $eng = db()->prepare(
+        "SELECT g.id, g.event_id, g.kind, g.score, g.body, g.lang, g.status,
+                DATE_FORMAT(g.created_at, '%Y-%m-%d %H:%i') AS created_at, e.title AS event_title,
+                COALESCE((SELECT SUM(l.points) FROM jdv_points_ledger l
+                           WHERE l.engagement_id = g.id AND l.user_id = g.user_id), 0) AS points
+           FROM jdv_engagements g LEFT JOIN jdv_events e ON e.id = g.event_id
+          WHERE g.user_id = ? ORDER BY g.id DESC LIMIT 200");
+    $eng->bind_param('i', $userId);
+    return ['reader' => $found[0], 'weight' => round(jdv_weight($userId), 2),
+            'by_kind' => fetch_all($byKind), 'engagements' => fetch_all($eng)];
+}
+
+/** Reverse engagements as spam: hide them and take their points back. */
+function jdv_admin_reverse(string $actor, array $engagementIds): array {
+    $hidden = 0;
+    $points = 0;
+    foreach ($engagementIds as $id) {
+        $g = jdv_engagement_row($id);
+        if ($g === null) continue;
+        db()->begin_transaction();
+        try {
+            jdv_set_engagement_status($id, 'hidden');
+            $points += jdv_clawback($id);
+            jdv_refresh_event_stats((int)$g['event_id']);
+            jdv_apply_rules((int)$g['event_id']);
+            db()->commit();
+            $hidden++;
+        } catch (Throwable $e) {
+            db()->rollback();
+            throw $e;
+        }
+    }
+    jdv_admin_log($actor, 'reader.reverse', count($engagementIds) . ' engagements',
+                  ['ids' => $engagementIds, 'points' => $points]);
+    return [$hidden, $points];
+}

@@ -12,7 +12,7 @@
 -- jdv_people, jdv_event_people, jdv_sources. Migration 3 adds jdv_profiles,
 -- migration 4 jdv_engagements, jdv_points_ledger, jdv_event_stats,
 -- migration 5 jdv_leaderboard_cache, migration 6 jdv_event_rules, jdv_votes,
--- jdv_flags.
+-- jdv_flags, migration 7 jdv_admin_log.
 
 SET NAMES utf8mb4;
 
@@ -370,6 +370,20 @@ CREATE TABLE IF NOT EXISTS jdv_flags (
   created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id, engagement_id),
   KEY idx_engagement (engagement_id, cleared)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Migration 7: admin audit log (Phase 4 admin pages, horizons/admin/jadavil*.php).
+
+CREATE TABLE IF NOT EXISTS jdv_admin_log (
+  id      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  actor   VARCHAR(32)  NOT NULL,     -- the Basic-auth user
+  action  VARCHAR(48)  NOT NULL,     -- candidates.publish, event.override, reader.reverse, ...
+  target  VARCHAR(64)  NOT NULL,
+  detail  TEXT         NULL,         -- JSON
+  at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_at (at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Sanity checks after running:

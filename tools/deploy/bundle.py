@@ -5,7 +5,7 @@
 
 Writes jadavil-server-<git sha>.zip laid out like the server:
   horizons/jadavil_api.php
-  horizons/admin/_jadavil_*.php
+  horizons/admin/_jadavil_*.php, jadavil*.php (admin pages)
   jadavil_migrations.sql
   DEPLOY.txt
 With --new-keys it also writes db_config.jadavil.php (the Jadavil block to
@@ -27,7 +27,8 @@ TOOLS = REPO / "tools"
 DEPLOY_TXT = """Jadavil server deploy ({sha})
 
 1. Copy horizons/jadavil_api.php        -> <docroot>/horizons/jadavil_api.php
-   Copy horizons/admin/_jadavil_*.php   -> <docroot>/horizons/admin/
+   Copy horizons/admin/_jadavil_*.php and jadavil*.php -> <docroot>/horizons/admin/
+   (jadavil*.php are the admin pages: open horizons/admin/jadavil.php)
    (admin/.htaccess already denies direct requests to _*.php)
 2. Run jadavil_migrations.sql once in phpMyAdmin (or mysql) on the Lisanish
    database. It is idempotent; users/auth_tokens are shared and left as is.
@@ -65,7 +66,7 @@ def build(out: Path, new_keys: bool) -> list[Path]:
     zpath = out / f"jadavil-server-{rev}.zip"
     with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(TOOLS / "jadavil_api.php", "horizons/jadavil_api.php")
-        for f in sorted((TOOLS / "admin").glob("_jadavil_*.php")):
+        for f in sorted((TOOLS / "admin").glob("_jadavil_*.php")) + sorted((TOOLS / "admin").glob("jadavil*.php")):
             z.write(f, f"horizons/admin/{f.name}")
         z.write(TOOLS / "jadavil_migrations.sql", "jadavil_migrations.sql")
         z.writestr("DEPLOY.txt", DEPLOY_TXT.format(sha=rev))
