@@ -90,9 +90,11 @@ class _SupportPageState extends State<SupportPage> {
     ..showSnackBar(SnackBar(content: Text(m)));
 
   Future<void> _buy(SupportTier t) async {
-    if (!AuthService.instance.signedIn) {
+    // A guest lives on one phone: a payment needs an account that can come back.
+    if (!AuthService.instance.signedIn || AuthService.instance.isGuest) {
+      if (AuthService.instance.isGuest) _snack('Link Google first, so your support stays with you');
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SignInPage()));
-      if (!AuthService.instance.signedIn || !mounted) return;
+      if (!AuthService.instance.signedIn || AuthService.instance.isGuest || !mounted) return;
     }
     final mock = _info?.mode == 'mock';
     final play = _info?.mode == 'play';

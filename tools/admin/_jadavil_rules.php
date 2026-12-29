@@ -13,6 +13,9 @@ const JDV_RULES = [
     // account age raise it, up to a cap. Admins count at the cap.
     'weight' => [
         'new_days' => 3, 'new_weight' => 0.25,
+        // Guests (no Google / Apple account yet) always count this little,
+        // so a pile of throwaway guests cannot verify or dispute events.
+        'guest' => 0.1,
         'base' => 1.0, 'per_point' => 0.002, 'per_day' => 0.01, 'max' => 5.0,
     ],
     // Verified: enough weight and mostly "true". Disputed: enough weight and
@@ -46,8 +49,10 @@ function jdv_weights(array $userIds): array {
     $admins = isset($JADAVIL_ADMIN_USER_IDS) && is_array($JADAVIL_ADMIN_USER_IDS)
         ? array_map('intval', $JADAVIL_ADMIN_USER_IDS) : [];
     $stmt = db()->prepare(
-        "SELECT user_id, points, TIMESTAMPDIFF(DAY, created_at, NOW()) AS days
-           FROM jdv_profiles WHERE user_id IN (" . jdv_placeholders(count($userIds)) . ")");
+        "SELECT p.user_id, p.points, TIMESTAMPDIFF(DAY, p.created_at, NOW()) AS days,
+                (g.user_id IS NOT NULL AND g.linked_at IS NULL) AS guest
+           FROM jdv_profiles p LEFT JOIN jdv_guests g ON g.user_id = p.user_id
+          WHERE p.user_id IN (" . jdv_placeholders(count($userIds)) . ")");
     jdv_bind($stmt, str_repeat('i', count($userIds)), $userIds);
     $out = array_fill_keys($userIds, $w['new_weight']);
     foreach (fetch_all($stmt) as $r) {
@@ -55,6 +60,8 @@ function jdv_weights(array $userIds): array {
         $days = max(0, (int)$r['days']);
         if (in_array($uid, $admins, true)) {
             $out[$uid] = $w['max'];
+        } elseif ((int)$r['guest'] === 1) {
+            $out[$uid] = $w['guest'];
         } elseif ($days < $w['new_days']) {
             $out[$uid] = $w['new_weight'];
         } else {

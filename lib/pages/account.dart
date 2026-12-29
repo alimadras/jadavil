@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:jadavil/data/point_rules.dart';
+import 'package:jadavil/pages/sign_in.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/linen_background.dart';
@@ -106,8 +107,9 @@ class _AccountPageState extends State<AccountPage> {
                                 Text(u.email!,
                                     style: const TextStyle(color: AppColors.onSurfaceMuted)),
                               Text(
-                                [if (u.hasGoogle) 'Google', if (u.hasApple) 'Apple']
-                                    .join(' · '),
+                                u.guest
+                                    ? 'Guest on this phone'
+                                    : [if (u.hasGoogle) 'Google', if (u.hasApple) 'Apple'].join(' · '),
                                 style: const TextStyle(
                                     color: AppColors.onSurfaceMuted, fontSize: 12),
                               ),
@@ -118,6 +120,37 @@ class _AccountPageState extends State<AccountPage> {
                     ),
                   ),
                 ),
+                if (u.guest) ...[
+                  const SizedBox(height: 8),
+                  Card(
+                    key: const ValueKey('guest_card'),
+                    color: AppColors.pendingBg,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Your points live on this phone only. Link Google to keep '
+                            'them, join the leaderboard, ask for Fatimid history access '
+                            'and support Jadavil.',
+                            style: TextStyle(color: AppColors.pendingFg),
+                          ),
+                          const SizedBox(height: 8),
+                          ElevatedButton.icon(
+                            key: const ValueKey('link_account'),
+                            onPressed: _busy
+                                ? null
+                                : () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(builder: (_) => const SignInPage())),
+                            icon: const Icon(Icons.link),
+                            label: const Text('Link Google'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Builder(builder: (context) {
                   final tier = badgeFor(u.points);
@@ -183,8 +216,9 @@ class _AccountPageState extends State<AccountPage> {
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('Show me on the leaderboard'),
-                          value: u.leaderboardVisible,
-                          onChanged: _busy
+                          subtitle: u.guest ? const Text('Link Google first') : null,
+                          value: u.leaderboardVisible && !u.guest,
+                          onChanged: _busy || u.guest
                               ? null
                               : (v) => _save(
                                     () => AuthService.instance

@@ -108,6 +108,8 @@ GOOGLE_TOKENS = {
                "email": "reader@example.com", "name": "Reader One"},
     "g-wrong-aud": {"sub": "g-100", "aud": "someone-else", "iss": "accounts.google.com"},
     "g-expired": {"sub": "g-100", "aud": "web-client", "iss": "accounts.google.com", "exp": "1"},
+    "g-new": {"sub": "g-900", "aud": "web-client", "iss": "https://accounts.google.com",
+              "email": "guest-linked@example.com", "name": "Linked Guest"},
 }
 
 
@@ -1437,6 +1439,65 @@ class ApiTest(unittest.TestCase):
                             "--out", str(tmp / "c.jsonl")], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         return [json.loads(l) for l in (tmp / "c.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_93_guest_accounts(self):
+        ev = self.rules_setup()
+        secret = "s" * 43
+        bad = self.call({"op": "authGuest", "secret": "short"}, token=None)
+        self.assertEqual((bad[0], bad[1]["error"]), (400, "field:secret"))
+        st, g = self.call({"op": "authGuest", "secret": secret}, token=None)
+        self.assertEqual(st, 200, g)
+        gid, gtok = g["user"]["id"], g["token"]
+        self.assertTrue(g["user"]["guest"])
+        self.assertEqual((g["user"]["leaderboard_visible"], g["user"]["rank"], g["user"]["has_google"]),
+                         (False, None, False))
+        self.assertEqual(self.sql(f"SELECT secret_hash FROM jdv_guests WHERE user_id = {gid}")[0]["secret_hash"],
+                         hashlib.sha256(secret.encode()).hexdigest(), "only the hash is stored")
+        # The same secret signs the same guest in again.
+        again = self.call({"op": "authGuest", "secret": secret}, token=None)[1]
+        self.assertEqual(again["user"]["id"], gid)
+        # A guest engages and earns points, but weighs little and stays off the board.
+        r = self.engage([{"event_id": ev, "kind": "relevance", "score": 5}], token=gtok)[1]
+        self.assertTrue(r["results"][0]["ok"], r)
+        self.assertGreater(self.points_of(gid), 0)
+        self.assertTrue(self.sql(f"SELECT 1 FROM jdv_profiles WHERE user_id = {gid} AND leaderboard_visible = 0"))
+        self.sql(f"UPDATE jdv_profiles SET created_at = NOW() - INTERVAL 90 DAY WHERE user_id = {gid}")
+        self.say(ev, False, gtok)
+        self.assertNotEqual(self.ev(ev)["status"], "disputed", "a guest alone cannot dispute")
+        for body in ({"op": "updateProfile", "leaderboard_visible": True},
+                     {"op": "requestFatimidAccess", "its_id": "12345678", "alumnus": False},
+                     {"op": "supportPurchase", "tier": "ink", "provider": "mock", "order_id": "g-1"}):
+            st, b = self.call(body, token=gtok)
+            self.assertEqual((st, b.get("error")), (403, "guest"), body["op"])
+        # Linking Google from the guest keeps the account and its points.
+        pts = self.points_of(gid)
+        st, linked = self.call({"op": "authGoogle", "idToken": "g-new"}, token=gtok)
+        self.assertEqual(st, 200, linked)
+        self.assertTrue(linked.get("linked"))
+        self.assertEqual((linked["user"]["id"], linked["user"]["guest"], linked["user"]["has_google"],
+                          linked["user"]["points"], linked["user"]["email"]),
+                         (gid, False, True, pts, "guest-linked@example.com"))
+        self.assertEqual(self.call({"op": "updateProfile", "leaderboard_visible": True},
+                                   token=linked["token"])[0], 200)
+        # Google alone now finds that account; the device secret no longer does.
+        self.assertEqual(self.call({"op": "authGoogle", "idToken": "g-new"}, token=None)[1]["user"]["id"], gid)
+        st, b = self.call({"op": "authGuest", "secret": secret}, token=None)
+        self.assertEqual((st, b["error"]), (409, "guest_linked"))
+        # A second guest whose Google account already exists: that account
+        # signs in, and the guest's points stay with the guest.
+        st, g2 = self.call({"op": "authGuest", "secret": "t" * 43}, token=None)
+        self.engage([{"event_id": ev, "kind": "relevance", "score": 4}], token=g2["token"])
+        st, other = self.call({"op": "authGoogle", "idToken": "g-new"}, token=g2["token"])
+        self.assertEqual((other["user"]["id"], "linked" in other), (gid, False))
+        self.assertEqual(other["guest_left"]["points"], self.points_of(g2["user"]["id"]))
+        self.assertTrue(self.call({"op": "me"}, token=g2["token"])[1]["user"]["guest"])
+        # New guests per address are limited.
+        self.sql("DELETE FROM jdv_guests WHERE user_id NOT IN "
+                 f"({gid}, {g2['user']['id']}); UPDATE jdv_guests SET created_at = NOW()")
+        codes = [self.call({"op": "authGuest", "secret": f"{i:043d}"}, token=None)[0] for i in range(10)]
+        self.assertEqual(codes[:8], [200] * 8)
+        self.assertEqual(codes[8:], [429, 429])
+        self.sql("UPDATE jdv_guests SET created_at = NOW() - INTERVAL 2 DAY")
 
     def test_95_parsed_documents_reach_the_queue_and_publish(self):
         self.rules_setup()

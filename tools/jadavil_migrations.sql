@@ -481,6 +481,26 @@ CREATE TABLE IF NOT EXISTS jdv_support_refunds (
   PRIMARY KEY (support_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 11: guest accounts ("Continue as a guest", no Google needed).
+--
+-- A guest is an ordinary users row (no provider subject) plus this row. The
+-- app keeps a random secret on the device and signs in with it again; only
+-- its SHA-256 is stored. Linking Google / Apple later fills the users row's
+-- subject and sets linked_at: the reader keeps their points, and the device
+-- secret stops working. ip_hash (keyed with the API key) only rate-limits
+-- new guests.
+CREATE TABLE IF NOT EXISTS jdv_guests (
+  user_id     INT UNSIGNED NOT NULL,
+  secret_hash CHAR(64)     NOT NULL,
+  ip_hash     CHAR(64)     NOT NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  linked_at   DATETIME     NULL,
+  PRIMARY KEY (user_id),
+  UNIQUE KEY uniq_secret (secret_hash),
+  KEY idx_ip (ip_hash, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;
