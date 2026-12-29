@@ -33,6 +33,9 @@ DEPLOY_TXT = """Jadavil server deploy ({sha})
    database. It is idempotent; users/auth_tokens are shared and left as is.
 3. Append the Jadavil block (db_config.jadavil.php, made next to this zip)
    to horizons/admin/db_config.php. Do not replace the file.
+   If that file ends with a closing PHP tag, paste the block ABOVE the tag
+   (after it, the lines are plain text, not code). It must also not come
+   after a `return` line.
 4. Check: curl -s -X POST https://msbhorizons.com/horizons/jadavil_api.php \\
      -H "X-Api-Key: $JADAVIL_API_KEY" -H "Authorization: Bearer $JADAVIL_ADMIN_TOKEN" \\
      -d '{{"op":"adminCheck"}}'
