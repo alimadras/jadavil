@@ -142,6 +142,8 @@ void main() {
     await tester.pumpWidget(const JadavilApp(showOnboarding: false));
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(ListTile, 'Sign in'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ListTile, 'Sign in'));
     await tester.pumpAndSettle();
     expect(find.text('Continue with Google'), findsOneWidget);
@@ -153,6 +155,8 @@ void main() {
     await tester.tap(find.byTooltip('Open navigation menu'));
     await tester.pumpAndSettle();
     expect(find.text('12 pts'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(ListTile, 'Account'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ListTile, 'Account'));
     await tester.pumpAndSettle();
     expect(find.text('#3'), findsOneWidget);
