@@ -156,7 +156,7 @@ void main() {
     expect(requests.firstWhere((r) => r['op'] == 'vote'), {'op': 'vote', 'engagement_id': 50, 'value': true});
     expect(find.text('Agreed · +1 point'), findsOneWidget);
     expect(find.text('Agreed'), findsOneWidget);
-    expect(find.textContaining('on the card'), findsOneWidget);
+    expect(find.textContaining('· on the card'), findsOneWidget);
     expect(requests.where((r) => r['op'] == 'event').length, before + 1, reason: 'page re-fetched the event');
     expect(AuthService.instance.user!.points, 4);
 
