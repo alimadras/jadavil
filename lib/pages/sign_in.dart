@@ -61,7 +61,8 @@ class _SignInPageState extends State<SignInPage> {
       appBar: AppBar(title: Text(_guest ? 'Link an account' : 'Sign in')),
       body: LinenBackground(
         child: Center(
-          child: ConstrainedBox(
+          child: SingleChildScrollView(
+           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -143,6 +144,7 @@ class _SignInPageState extends State<SignInPage> {
                 ],
               ),
             ),
+           ),
           ),
         ),
       ),
