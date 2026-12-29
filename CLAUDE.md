@@ -9,7 +9,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - Flutter SDK is pinned via **FVM** to channel `stable` (`.fvmrc`). Always prefix flutter/dart commands with `fvm`.
 - Android builds need **JDK 17**. Kotlin DSL Gradle (`build.gradle.kts`). Bundle ID / applicationId: `com.musaaid.jadavil`. Pins: Gradle `9.5.0`, AGP `9.1.1`. Do not downgrade.
 - Dart SDK constraint: `>=3.4.0 <4.0.0`.
-- Icon + splash are code-generated. `tools/generate_icon.py` (Pillow + `arabic-reshaper` + `python-bidi`) renders a gold "جداول" on navy into `assets/branding/`; `flutter_launcher_icons` + `flutter_native_splash` (config in `pubspec.yaml`) emit the platform assets. The **Regenerate branding** workflow (`.github/workflows/branding.yml`, manual) runs all three and commits. **The PNGs committed at scaffold time are Lisanish placeholders** until that workflow has run once.
+- Icon + splash come from the artwork `tools/branding/artwork.png` (the leather book with the "جداول" emblem; kept outside `assets/` so it is not bundled). `tools/generate_icon.py` (Pillow) straightens the cover emblem from its perspective ellipse into a circle (`CX/CY/SEMI_A/SEMI_B/TILT_DEG`, `TURN_DEG` levels it) and writes `assets/branding/`: `icon_source.png` (round emblem on leather #202F3F), `icon_foreground.png` (adaptive, inside the 66% safe zone), `splash_source.png` (the whole book, on a white splash) and `splash12_source.png` (Android 12+). `flutter_launcher_icons` + `flutter_native_splash` (config in `pubspec.yaml`) emit the platform assets. The **Regenerate branding** workflow (`.github/workflows/branding.yml`, manual) runs all three and commits.
 
 ## Commands
 
@@ -275,7 +275,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/calendar/hijri.dart`, `lib/calendar/date_format.dart`: calendar arithmetic + formatting.
 - `lib/services/calendar_service.dart`: calendar prefs.
 - `lib/widgets/date_badge.dart`, `linen_background.dart`, `help_sheet.dart`.
-- `tools/generate_icon.py`: branding source generator.
+- `tools/generate_icon.py`, `tools/branding/artwork.png`: branding sources (icon, splash).
 - `tools/wiki_seed/`: Wikipedia on-this-day scraper (`scrape.py`, `fetch.py`, `wikitext.py`, `mapping.py`, `location.py`, `people.py`, `wikidata.py`, `upload.py`, `data/countries.json`).
 - `tools/jadavil_common/hijri.py`: Python port of the calendar module.
 - `tools/parser/`: document parser (`jadavil_parse.py`, `dates.py`, `readers.py`, `extract.py`). `tools/admin/jadavil_candidate.php`: check one row.

@@ -3,7 +3,7 @@
     "short_name": "jadavil",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0B2545",
+    "background_color": "#202F3F",
     "theme_color": "#0B2545",
     "description": "Jadavil — tables of my story. This day in history, in Hijri and Gregorian.",
     "orientation": "portrait-primary",
