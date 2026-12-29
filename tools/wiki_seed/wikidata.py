@@ -52,11 +52,17 @@ GROUP BY ?item
 """
 
 
+# Parsed entities are cached, so a change to how they are parsed needs a new
+# table: v2 drops coordinates on other globes (the old `entity` rows kept a
+# Mars landing site's 0..360 longitude as if it were on Earth).
+ENTITY_TABLE = "entity_v2"
+
+
 class WikidataCache:
     def __init__(self, path: Path, fetcher: Fetcher) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path))
-        self.db.execute("CREATE TABLE IF NOT EXISTS entity (qid TEXT PRIMARY KEY, json TEXT NOT NULL)")
+        self.db.execute(f"CREATE TABLE IF NOT EXISTS {ENTITY_TABLE} (qid TEXT PRIMARY KEY, json TEXT NOT NULL)")
         self.fetcher = fetcher
 
     def get_many(self, qids: set[str]) -> dict[str, dict]:
@@ -64,7 +70,7 @@ class WikidataCache:
         found: dict[str, dict] = {}
         missing = []
         for q in qids:
-            row = self.db.execute("SELECT json FROM entity WHERE qid = ?", (q,)).fetchone()
+            row = self.db.execute(f"SELECT json FROM {ENTITY_TABLE} WHERE qid = ?", (q,)).fetchone()
             if row:
                 found[q] = json.loads(row[0])
             else:
@@ -76,7 +82,7 @@ class WikidataCache:
             for q in chunk:  # cache misses too, so they are not re-queried
                 ent = res.get(q, {"qid": q})
                 found[q] = ent
-                self.db.execute("INSERT OR REPLACE INTO entity VALUES (?, ?)",
+                self.db.execute(f"INSERT OR REPLACE INTO {ENTITY_TABLE} VALUES (?, ?)",
                                 (q, json.dumps(ent, ensure_ascii=False)))
             self.db.commit()
             done = min(i + BATCH, total)
@@ -206,8 +212,10 @@ def _place(row: dict, page_ents: list[dict], ents: dict) -> dict | None:
 
 
 def _as_place(e: dict, ents: dict, confidence: float | None, method: str) -> dict | None:
-    if e.get("lat") is None:
+    if e.get("lat") is None or e.get("lng") is None:
         return None
+    if not (-90 <= e["lat"] <= 90 and -180 <= e["lng"] <= 180):
+        return None  # never a place on Earth (see _point)
     types = set(e.get("types") or [])
     if types & COUNTRY_TYPES:
         precision = "country"
