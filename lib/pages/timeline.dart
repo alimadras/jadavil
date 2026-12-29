@@ -13,7 +13,7 @@ import 'package:jadavil/timeline/time_axis.dart';
 import 'package:jadavil/timeline/timeline_item.dart';
 import 'package:jadavil/timeline/timeline_lod.dart';
 
-/// Zoomable timeline. Pinch (or scroll) to zoom from millennia to days,
+/// Zoomable timeline. Pinch (or scroll, or the buttons) to zoom from millennia to days,
 /// drag to pan. Zoomed out, each stretch of the axis shows only its most
 /// relevant event; zooming in reveals the smaller stories. Filter by kind
 /// and place, or split into one lane per region to compare them.
@@ -264,8 +264,6 @@ class _TimelineState extends State<Timeline> {
                 behavior: HitTestBehavior.opaque,
                 onScaleStart: _onScaleStart,
                 onScaleUpdate: _onScaleUpdate,
-                onDoubleTapDown: (d) => _f0 = d.localPosition.dx,
-                onDoubleTap: () => _zoom(0.5, _f0),
                 child: _buildCanvas(box.maxWidth, box.maxHeight, lanes),
               ),
             );

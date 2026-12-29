@@ -164,7 +164,7 @@ void main() {
     // Each lane only holds its region's events.
     final euroY = tester.getTopLeft(find.text('Fall of Constantinople')).dy;
     final asiaY = tester.getTopLeft(find.text('A minor poet is born')).dy;
-    expect(asiaY, greaterThan(euroY), reason: 'Asia lane sits below Europe');
+    expect(asiaY, lessThan(euroY), reason: 'lanes in name order: Asia above Europe');
     // Removing a region chip leaves one lane.
     await tester.tap(find.descendant(of: find.widgetWithText(InputChip, 'Asia'), matching: find.byTooltip('Delete')));
     await tester.pumpAndSettle();
