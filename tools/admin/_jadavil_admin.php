@@ -22,6 +22,8 @@ require_once __DIR__ . '/_jadavil_engage.php';
 require_once __DIR__ . '/_jadavil_rules.php';
 require_once __DIR__ . '/_jadavil_candidates.php';
 require_once __DIR__ . '/_jadavil_submit.php';
+require_once __DIR__ . '/_jadavil_support.php';
+require_once __DIR__ . '/_jadavil_play.php';
 
 const ADMIN_PAGE = 50;
 const OVERRIDE_STATUSES = ['verified', 'disputed', 'pending', 'removed'];
@@ -559,4 +561,32 @@ function jdv_admin_update_candidate(string $actor, int $id, array $p): ?string {
     $stmt->close();
     jdv_admin_log($actor, 'candidate.edit', "candidate:$id", ['title' => $title, 'jdn' => $jdn, 'calendar' => $cal]);
     return null;
+}
+
+// ---- support purchases ----
+
+function jdv_admin_support_summary(): array {
+    $one = function (string $sql) { return db()->query($sql)->fetch_assoc(); };
+    return [
+        'all' => $one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents, COALESCE(SUM(points), 0) AS points FROM jdv_support"),
+        'play' => $one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM jdv_support WHERE provider = 'play'"),
+        'refunds' => $one("SELECT COUNT(*) AS n, COALESCE(SUM(s.amount_cents), 0) AS cents FROM jdv_support_refunds r JOIN jdv_support s ON s.id = r.support_id"),
+        'month' => $one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM jdv_support WHERE created_at >= DATE_FORMAT(NOW(), '%Y-%m-01')"),
+    ];
+}
+
+function jdv_admin_support_list(int $offset): array {
+    $limit = ADMIN_PAGE;
+    $s = db()->prepare(
+        "SELECT s.id, s.user_id, s.tier, s.provider, s.order_id, s.amount_cents, s.points,
+                DATE_FORMAT(s.created_at, '%Y-%m-%d %H:%i') AS at, u.display_name, p.alias,
+                pp.purchase_type, r.support_id IS NOT NULL AS refunded, r.voided_reason
+           FROM jdv_support s
+           JOIN users u ON u.id = s.user_id
+           LEFT JOIN jdv_profiles p ON p.user_id = s.user_id
+           LEFT JOIN jdv_play_purchases pp ON pp.support_id = s.id
+           LEFT JOIN jdv_support_refunds r ON r.support_id = s.id
+          ORDER BY s.id DESC LIMIT ? OFFSET ?");
+    $s->bind_param('ii', $limit, $offset);
+    return fetch_all($s);
 }

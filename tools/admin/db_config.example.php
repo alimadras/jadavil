@@ -42,6 +42,19 @@ $JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];
 // purchases that move no money but award real points; use only while
 // testing, never on a public build.
 // $JADAVIL_SUPPORT_MODE = 'mock';
+//
+// Google Play Billing (Phase 9): 'play' verifies every purchase token with
+// Google before awarding points (stays 'off' until the service account
+// below parses). See docs/play_billing.md.
+// $JADAVIL_SUPPORT_MODE = 'play';
+// $JADAVIL_PLAY_PACKAGE = 'com.musaaid.jadavil';
+// Paste the service account's JSON key between the markers. Keep it here
+// (db_config.php is denied by .htaccess), never as a .json file on the site.
+// $JADAVIL_PLAY_SERVICE_ACCOUNT_JSON = <<<'JSON'
+// { "type": "service_account", "client_email": "...", "private_key": "-----BEGIN PRIVATE KEY-----\n...", ... }
+// JSON;
+// License-tester purchases (no money) earn points only with this on; leave it off in production.
+// $JADAVIL_PLAY_ALLOW_TEST = false;
 
 // Fatimid section: key that encrypts ITS IDs and Jamea TR numbers in
 // jdv_access_requests (64 hex = 32 bytes). Generate once:
