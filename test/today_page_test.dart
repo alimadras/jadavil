@@ -27,7 +27,7 @@ void main() {
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
       final body = (jsonDecode(req.body) as Map).cast<String, dynamic>();
-      requests.add(body);
+      if (body['op'] != 'latest') requests.add(body); // the New in Jadavil strip
       expect(req.headers['X-Api-Key'], 'test-key');
       // Serve the fixture for whatever day is asked, re-dated to it.
       if (body['op'] == 'today') {
