@@ -59,6 +59,8 @@ jobs:
           python-version: '3.12'
       - name: Unit tests (stdlib only, isolated mode)
         run: python3 -I -m unittest discover -s tools/wiki_seed/tests -t tools/wiki_seed/tests -v
+      - name: Document parser tests (stdlib only, isolated mode)
+        run: python3 -I -m unittest discover -s tools/parser/tests -t tools/parser/tests -v
 
   server:
     runs-on: ubuntu-latest
