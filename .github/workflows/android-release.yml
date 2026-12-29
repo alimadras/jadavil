@@ -48,6 +48,15 @@ jobs:
             --dart-define=JADAVIL_API_KEY=$JADAVIL_API_KEY \
             --dart-define=GOOGLE_OAUTH_CLIENT_ID=$GOOGLE_OAUTH_CLIENT_ID
 
+      - name: Signing certificate
+        # The SHA-1 here is what the Android OAuth client in Google Cloud must
+        # list (docs/oauth_setup.md). Public information, safe to print.
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify -v --print-certs build/app/outputs/flutter-apk/app-release.apk 2>&1 \
+            | grep -iE "certificate|verified using" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -n "${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}" ] || echo "::warning::GOOGLE_OAUTH_CLIENT_ID is not set: Google sign-in is off in this build."
+
       - name: Rename APK
         run: |
           mkdir -p dist
