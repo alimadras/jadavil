@@ -125,6 +125,10 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - `refresh {cursor, limit ≤ 1000}` returns `{events, removed[], cursor, more}`. It uses keyset pagination on `(updated_at, id)` with an opaque cursor (`''` means a full pull). Removed events come back as tombstones. It lags "now" by `$JADAVIL_REFRESH_LAG` seconds (default 30), so a row from a slow transaction can't slip behind a client's cursor.
   - Status `removed` is hidden everywhere except as a tombstone.
 - **Gating.** `jdv_allowed_sections($user)` is applied in SQL in every read op. It returns `['general']` until Phase 8 adds approved `fatimid` access.
+- **Deploying** (`tools/deploy/README.md`).
+  - The repo can't reach msbhorizons. `tools/deploy/bundle.py` builds a server-shaped zip with a `DEPLOY.txt`; with `--new-keys` it also writes the `db_config` block and `keys.env` (mode 600, kept outside the repo; currently in `~/jadavil-deploy/`).
+  - After deploying, `adminCheck` must return ok with every table `true`. An `unauthorized` answer with the right token means the server drops the `Authorization` header; add `CGIPassAuth On`.
+  - Upload and publish run from **Actions → Wikipedia seed** with `upload` + `promote` ticked. It checks the server first, then runs `tools/wiki_seed/promote.py`.
 - **Tests.**
   - `php tools/server_tests/calendar_test.php`.
   - `python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'` lays out a server-shaped docroot in a temp dir, runs `php -S`, and drives the API with the 26 December fixture rows. It needs a MySQL/MariaDB (`JDV_TEST_DB_*` env) and skips without one unless `JDV_TEST_REQUIRE_DB=1`.
@@ -171,7 +175,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 The source of truth is `alimadras/jadavil` (private). Work on the repo: clone it, branch, push.
 
 - `.github/workflows/checks.yml` runs `flutter analyze lib test`, `test/hijri_test.dart`, `test/shell_smoke_test.dart`, the Python seed-tool tests and the server job (PHP 7.4 + 8.3 against a MySQL 8 service) on every branch except `main`. Add new test files to it.
-- `.github/workflows/wiki-seed.yml` (manual, inputs `from`/`to`/`wikidata`/`upload`) runs the Wikipedia scraper.
+- `.github/workflows/wiki-seed.yml` (manual, inputs `from`/`to`/`wikidata`/`upload`/`promote`/`min_confidence`) runs the Wikipedia scraper; with upload/promote it checks the server first (secrets `JADAVIL_API_KEY`, `JADAVIL_ADMIN_TOKEN`, both set).
 - `.github/workflows/android-release.yml` runs on push to `main`, `v*` tags or manual dispatch. It builds a release-signed APK with the `JADAVIL_API_KEY` + `GOOGLE_OAUTH_CLIENT_ID` defines.
   - Needs secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` (PKCS12: the key password equals the store password), `JADAVIL_API_KEY` and `GOOGLE_OAUTH_CLIENT_ID`.
   - Without `KEYSTORE_BASE64` the decode step is skipped and the APK is debug-signed (`android/app/build.gradle.kts` checks `KEYSTORE_PATH`).
