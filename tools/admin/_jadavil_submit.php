@@ -65,6 +65,13 @@ function jdv_submission_candidate(array $user, array $b): array {
     $placeName = sub_text($p['name'] ?? null, 'place.name', SUBMIT_TEXT_MAX['place'], true);
     $country = sub_text($p['country'] ?? null, 'place.country', SUBMIT_TEXT_MAX['country'], false);
     $area = sub_text($p['area'] ?? null, 'place.area', SUBMIT_TEXT_MAX['place'], false);
+    // The region (continent) comes from the country, as for the seed rows, so
+    // the timeline's region filter and lanes find readers' events too. A
+    // place that is itself a country counts as its country.
+    $info = jdv_country_info($country) ?? ($country === null ? jdv_country_info($placeName) : null);
+    $isCountry = $country === null ? $info !== null : ($country === $placeName);
+    if ($info !== null) $country = $info[0];
+    $region = $info[1] ?? null;
 
     $people = [];
     $rawPeople = $b['people'] ?? [];
@@ -99,8 +106,8 @@ function jdv_submission_candidate(array $user, array $b): array {
             'precision' => $precision, 'calendar_origin' => $cal, 'recurring' => false,
         ],
         'place' => array_filter([
-            'name' => $placeName, 'country' => $country, 'area' => $area,
-            'precision' => $country !== null && $placeName === $country ? 'country' : 'city',
+            'name' => $placeName, 'country' => $country, 'area' => $area, 'region' => $region,
+            'precision' => $isCountry ? 'country' : 'city',
             'confidence' => 0.6, 'method' => 'reader',
         ], function ($v) { return $v !== null; }),
         'people' => $people,

@@ -109,8 +109,9 @@ class WikidataCache:
         for b in data["results"]["bindings"]:
             qid = _qid(b["item"]["value"])
             lat = lng = None
-            if "coord" in b:
-                lng, lat = _point(b["coord"]["value"])
+            pt = _point(b["coord"]["value"]) if "coord" in b else None
+            if pt:
+                lng, lat = pt
             out[qid] = {
                 "qid": qid,
                 "types": (b.get("types", {}).get("value") or "").split(),
@@ -236,8 +237,35 @@ def _qid(uri: str) -> str:
     return uri.rsplit("/", 1)[-1]
 
 
-def _point(wkt: str) -> tuple[float, float]:
-    # "Point(lon lat)"
-    inner = wkt[wkt.index("(") + 1: wkt.index(")")]
-    lon, lat = inner.split()
-    return float(lon), float(lat)
+EARTH = "Q2"
+
+
+def _point(wkt: str) -> tuple[float, float] | None:
+    """(lon, lat) of a Wikidata coordinate literal, or None when it is not on
+    Earth or not usable.
+
+    Earth: "Point(lon lat)". Any other globe carries its IRI first:
+    "<http://www.wikidata.org/entity/Q111> Point(lon lat)" (Mars), with
+    longitudes that may run 0..360. A landing site on Venus is no place on
+    the timeline's map, so those are dropped (the item falls back to a
+    place named in its text, or needs a location)."""
+    wkt = wkt.strip()
+    if wkt.startswith("<"):
+        globe = _qid(wkt[1: wkt.index(">")])
+        if globe != EARTH:
+            return None
+    try:
+        inner = wkt[wkt.index("(") + 1: wkt.index(")")]
+        lon, lat = (float(x) for x in inner.split())
+    except ValueError:
+        return None
+    return normalize_point(lon, lat)
+
+
+def normalize_point(lon: float, lat: float) -> tuple[float, float] | None:
+    """Longitude folded into -180..180; None for an impossible latitude."""
+    if not -90 <= lat <= 90 or lon != lon:
+        return None
+    if not -180 <= lon <= 180:
+        lon = (lon + 180) % 360 - 180
+    return lon, lat
