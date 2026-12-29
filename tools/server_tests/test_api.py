@@ -190,7 +190,10 @@ class ApiTest(unittest.TestCase):
 
         cls.port = free_port()
         cls.server = subprocess.Popen(
-            ["php", "-S", f"127.0.0.1:{cls.port}", "-t", str(cls.root)],
+            # opcache off: some tests rewrite db_config.php mid-run, and a
+            # cached compile of the old file would hide the change.
+            ["php", "-d", "opcache.enable=0", "-d", "opcache.enable_cli=0",
+             "-S", f"127.0.0.1:{cls.port}", "-t", str(cls.root)],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for _ in range(50):
             try:

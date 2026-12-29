@@ -100,6 +100,9 @@ void main() {
     });
     AuthService.instance.googleIdTokenOverride = () async => 'g';
     await AuthService.instance.signInWithGoogle();
+    // Finish the sign-in's background drain here, outside the widget test's
+    // fake clock, or the page's own drain would wait on it forever.
+    await EngagementService.instance.drain();
     requests.clear();
   });
 
