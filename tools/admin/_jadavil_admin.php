@@ -196,18 +196,77 @@ function jdv_admin_set_place(string $actor, int $id, string $name, string $count
     $country = $country === '' ? null : $country;
     $area = $area === '' ? null : $area;
     $precision = $name === $country ? 'country' : 'city';
+    $info = jdv_country_info($country) ?? ($country === null ? jdv_country_info($name) : null);
+    if ($info !== null && $country === null) $precision = 'country';
+    if ($info !== null) $country = $info[0];
+    $region = $info[1] ?? null;
     $stmt = db()->prepare(
         "UPDATE jdv_seed_candidates
-            SET place_name = ?, place_country = ?, place_area = ?, place_precision = ?, place_lat = NULL,
+            SET place_name = ?, place_country = ?, place_area = ?, place_region = ?, place_precision = ?, place_lat = NULL,
                 place_lng = NULL, place_wikidata = NULL, place_confidence = 1.0, place_method = 'admin',
                 needs_location = 0
           WHERE id = ? AND status IN ('new', 'verified')");
-    $stmt->bind_param('ssssi', $name, $country, $area, $precision, $id);
+    $stmt->bind_param('sssssi', $name, $country, $area, $region, $precision, $id);
     $stmt->execute();
     $ok = $stmt->affected_rows === 1;
     $stmt->close();
     if ($ok) jdv_admin_log($actor, 'candidate.place', "candidate:$id", ['name' => $name, 'country' => $country]);
     return $ok;
+}
+
+/**
+ * Places and waiting candidates that have a known country but no region (reader
+ * submissions and hand-added places before regions were derived): how many.
+ */
+function jdv_admin_missing_regions(): array {
+    $countries = function (string $sql): array {
+        $out = [];
+        foreach (db()->query($sql)->fetch_all(MYSQLI_ASSOC) as $r) {
+            if (jdv_country_info($r['c']) !== null) $out[] = $r['c'];
+        }
+        return $out;
+    };
+    return [
+        'places' => $countries("SELECT DISTINCT country AS c FROM jdv_places WHERE region IS NULL AND country IS NOT NULL"),
+        'candidates' => $countries("SELECT DISTINCT place_country AS c FROM jdv_seed_candidates
+                                    WHERE place_region IS NULL AND place_country IS NOT NULL AND status IN ('new', 'verified')"),
+    ];
+}
+
+/** Fill those regions from the country; events at the filled places sync again. */
+function jdv_admin_fill_regions(string $actor): array {
+    $m = jdv_admin_missing_regions();
+    $places = 0;
+    $cands = 0;
+    $events = 0;
+    foreach ($m['places'] as $country) {
+        [, $region] = jdv_country_info($country);
+        if ($region === null) continue;
+        $stmt = db()->prepare("UPDATE jdv_events e JOIN jdv_places p ON p.id = e.place_id
+                                  SET e.updated_at = NOW(3) WHERE p.region IS NULL AND p.country = ?");
+        $stmt->bind_param('s', $country);
+        $stmt->execute();
+        $events += $stmt->affected_rows;
+        $stmt->close();
+        $stmt = db()->prepare("UPDATE jdv_places SET region = ? WHERE region IS NULL AND country = ?");
+        $stmt->bind_param('ss', $region, $country);
+        $stmt->execute();
+        $places += $stmt->affected_rows;
+        $stmt->close();
+    }
+    foreach ($m['candidates'] as $country) {
+        [, $region] = jdv_country_info($country);
+        if ($region === null) continue;
+        $stmt = db()->prepare("UPDATE jdv_seed_candidates SET place_region = ?
+                                WHERE place_region IS NULL AND place_country = ? AND status IN ('new', 'verified')");
+        $stmt->bind_param('ss', $region, $country);
+        $stmt->execute();
+        $cands += $stmt->affected_rows;
+        $stmt->close();
+    }
+    $r = ['places' => $places, 'candidates' => $cands, 'events' => $events];
+    if ($places + $cands > 0) jdv_admin_log($actor, 'places.regions', 'places', $r);
+    return $r;
 }
 
 // ---- reported comments and testimonies ----
@@ -535,7 +594,7 @@ function jdv_admin_update_candidate(string $actor, int $id, array $p): ?string {
     $prec = $samePlace ? $c['place_precision'] : ($pn === null ? null : ($pn === $pc ? 'country' : 'city'));
     $method = $samePlace ? $c['place_method'] : ($pn === null ? null : 'admin');
     $conf = $samePlace ? $c['place_confidence'] : ($pn === null ? null : 1.0);
-    $region = $samePlace ? $c['place_region'] : null;
+    $region = $samePlace ? $c['place_region'] : (jdv_country_info($pc)[1] ?? null);
     $lat = $samePlace ? $c['place_lat'] : null;
     $lng = $samePlace ? $c['place_lng'] : null;
     $wd2 = $samePlace ? $c['place_wikidata'] : null;

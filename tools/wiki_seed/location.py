@@ -184,6 +184,23 @@ def place_from_country(rec: dict, confidence: float, method: str) -> dict:
     }
 
 
+def _earth_point(coords: dict) -> tuple[float, float] | None:
+    """(lon, lat) of a feed page's coordinates, folded into range; None when
+    missing, impossible or on another globe (the feed marks those with a
+    "globe" other than earth)."""
+    globe = (coords.get("globe") or "earth").lower()
+    if globe != "earth":
+        return None
+    lat, lon = coords.get("lat"), coords.get("lon")
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+        return None
+    if not -90 <= lat <= 90:
+        return None
+    if not -180 <= lon <= 180:
+        lon = (lon + 180) % 360 - 180
+    return float(lon), float(lat)
+
+
 def resolve_from_pages(text: str, pages: list[dict]) -> dict | None:
     """Best coordinate-bearing, non-person page mentioned for this item."""
     low = text.lower()
@@ -191,6 +208,8 @@ def resolve_from_pages(text: str, pages: list[dict]) -> dict | None:
     for idx, p in enumerate(pages):
         coords = p.get("coordinates")
         if not coords or looks_like_person(p.get("description")):
+            continue
+        if _earth_point(coords) is None:
             continue
         title = p.get("normalizedtitle") or (p.get("title") or "").replace("_", " ")
         precision = precision_from_description(p.get("description"))
@@ -214,8 +233,8 @@ def resolve_from_pages(text: str, pages: list[dict]) -> dict | None:
         "area": title if precision in ("city", "region") else None,
         "country": country_name,
         "region": _continent(crec),
-        "lat": p["coordinates"].get("lat"),
-        "lng": p["coordinates"].get("lon"),
+        "lat": _earth_point(p["coordinates"])[1],
+        "lng": _earth_point(p["coordinates"])[0],
         "precision": precision,
         "wikidata": p.get("wikibase_item"),
         "confidence": PRECISION_CONFIDENCE[precision],

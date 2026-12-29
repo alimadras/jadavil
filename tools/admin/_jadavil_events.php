@@ -8,6 +8,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/_jadavil_countries.php';
+
 const EVENT_STATUSES_VISIBLE = ['pending', 'verified', 'disputed'];
 const TODAY_LIMIT_MAX = 500;
 const REFRESH_LIMIT_MAX = 1000;
@@ -266,6 +268,13 @@ function events_refresh(string $cursor, int $limit, ?array $user): array {
 
 function jdv_place_id(array $c): ?int {
     if ($c['place_name'] === null) return null;
+    // Reader submissions and places typed by an editor carry a country but no
+    // region: take it from the country (the same continent the seed uses).
+    if (($c['place_region'] ?? null) === null) {
+        $info = jdv_country_info($c['place_country'] ?? null)
+            ?? (($c['place_precision'] ?? null) === 'country' ? jdv_country_info($c['place_name']) : null);
+        if ($info !== null) $c['place_region'] = $info[1];
+    }
     $lat = $c['place_lat'] === null ? '' : number_format((float)$c['place_lat'], 3, '.', '');
     $lng = $c['place_lng'] === null ? '' : number_format((float)$c['place_lng'], 3, '.', '');
     $key = $c['place_wikidata'] !== null

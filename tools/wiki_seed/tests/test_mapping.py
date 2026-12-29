@@ -4,6 +4,7 @@ import unittest
 from _path import FIXTURES
 
 import location
+import wikidata
 import mapping
 from people import looks_like_person
 from wikitext import parse_date_page
@@ -255,3 +256,28 @@ class FullYearRegressions(unittest.TestCase):
         rows, _ = mapping.build_day(1, 13, feed)
         self.assertEqual(sorted(r["title"] for r in rows), ["Bhogi", "Uruka"])
         self.assertTrue(all(r["summary"].startswith("Sidereal winter") for r in rows))
+
+    def test_coordinates_on_other_globes_are_not_places(self):
+        # Wikidata: an Earth point, a point on Mars (0..360 longitudes), junk.
+        self.assertEqual(wikidata._point("Point(31.2357 30.0444)"), (31.2357, 30.0444))
+        self.assertIsNone(wikidata._point("<http://www.wikidata.org/entity/Q111> Point(354.47 -1.95)"))
+        self.assertEqual(wikidata._point("<http://www.wikidata.org/entity/Q2> Point(10 20)"), (10.0, 20.0))
+        self.assertEqual(wikidata._point("Point(190 10)"), (-170.0, 10.0), "folded into -180..180")
+        self.assertIsNone(wikidata._point("Point(10 95)"))
+        self.assertIsNone(wikidata._point("Point(abc def)"))
+        # The feed: a page on Venus is skipped; the item falls back to its text.
+        venus = {"title": "Venera_7", "normalizedtitle": "Venera 7", "description": "Soviet spacecraft",
+                 "coordinates": {"lat": -5.0, "lon": 351.0, "globe": "venus"}}
+        place = location.resolve("Soviet spacecraft Venera 7 lands on Venus.", [venus])
+        self.assertTrue(place is None or place["method"] != "feed_coordinates", place)
+        wrapped = {"title": "Somewhere", "normalizedtitle": "Somewhere", "description": "town in Fiji",
+                   "coordinates": {"lat": -17.0, "lon": 181.5}}
+        got = location.resolve("Something happens in Somewhere.", [wrapped])
+        self.assertEqual((got["lng"], got["lat"]), (-178.5, -17.0))
+
+
+class ServerCountries(unittest.TestCase):
+    def test_php_country_table_is_current(self):
+        import export_countries
+        self.assertEqual(export_countries.OUT.read_text(encoding="utf-8"), export_countries.render(),
+                         "re-run tools/wiki_seed/export_countries.py")

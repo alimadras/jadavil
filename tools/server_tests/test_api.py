@@ -1355,6 +1355,8 @@ class ApiTest(unittest.TestCase):
         ev = self.ev(mine["event_id"])
         self.assertEqual((ev["date"]["calendar_origin"], ev["place"]["name"], ev["people"][0]["name"]),
                          ("hijri", "Surat", "Syedna Abdeali Saifuddin"))
+        self.assertEqual((ev["place"]["country"], ev["place"]["region"]), ("India", "Asia"),
+                         "a reader's place gets the region of its country")
         # A rejected one carries the note back.
         st, r2 = self.call(self.submission("sub-00000002", title="Something unsourced"), token=self.T10)
         cid2 = self.sql("SELECT id FROM jdv_seed_candidates WHERE external_id = 'reader:10:sub-00000002'")[0]["id"]
@@ -1366,6 +1368,32 @@ class ApiTest(unittest.TestCase):
         for i in range(3, 8):
             self.call(self.submission(f"sub-0000000{i}", title=f"Event {i}"), token=self.T10)
         self.assertEqual(self.points_of(10), 50 + 25)
+        # Regions (and the stored country name) come from the country as typed.
+        def placed(cid, place):
+            st, _ = self.call(self.submission(cid, title=f"Place test {cid}", place=place), token=self.T10)
+            self.assertEqual(st, 200)
+            return self.sql("SELECT place_name, place_country, place_region, place_precision FROM jdv_seed_candidates "
+                            f"WHERE external_id = 'reader:10:{cid}'")[0]
+        self.assertEqual(placed("sub-place001", {"name": "Cairo", "country": " egypt "}),
+                         {"place_name": "Cairo", "place_country": "Egypt", "place_region": "Africa", "place_precision": "city"})
+        self.assertEqual(placed("sub-place002", {"name": "Egypt"}),
+                         {"place_name": "Egypt", "place_country": "Egypt", "place_region": "Africa", "place_precision": "country"})
+        self.assertEqual(placed("sub-place003", {"name": "Leeds", "country": "England"})["place_region"], "Europe")
+        self.assertEqual(placed("sub-place004", {"name": "Poseidonis", "country": "Atlantis"})["place_region"], None,
+                         "unknown countries stay without a region")
+        self.sql("DELETE FROM jdv_seed_candidates WHERE external_id LIKE 'reader:10:sub-place%'")
+        # Places published before this get their region from the overview page.
+        self.sql("UPDATE jdv_places SET region = NULL WHERE country = 'India';"
+                 "UPDATE jdv_seed_candidates SET place_region = NULL WHERE external_id = 'reader:10:sub-00000001'")
+        before = self.sql(f"SELECT updated_at FROM jdv_events WHERE id = {mine['event_id']}")[0]["updated_at"]
+        status, html = self.admin("jadavil.php")
+        self.assertIn("Fill missing regions", html)
+        self.admin("jadavil.php", [("action", "fill_regions")])
+        self.assertEqual(self.ev(mine["event_id"])["place"]["region"], "Asia")
+        after = self.sql(f"SELECT updated_at FROM jdv_events WHERE id = {mine['event_id']}")[0]["updated_at"]
+        self.assertGreater(str(after), str(before), "the event syncs again")
+        self.assertNotIn("Fill missing regions", self.admin("jadavil.php")[1])
+        self.assertTrue(self.sql("SELECT 1 FROM jdv_admin_log WHERE action = 'places.regions'"))
 
     def set_support_mode(self, mode):
         cfg = self.root / "admin" / "db_config.php"
