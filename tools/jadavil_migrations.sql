@@ -11,7 +11,8 @@
 -- Migration 2 (below) adds the published tables jdv_events, jdv_places,
 -- jdv_people, jdv_event_people, jdv_sources. Migration 3 adds jdv_profiles,
 -- migration 4 jdv_engagements, jdv_points_ledger, jdv_event_stats,
--- migration 5 jdv_leaderboard_cache.
+-- migration 5 jdv_leaderboard_cache, migration 6 jdv_event_rules, jdv_votes,
+-- jdv_flags.
 
 SET NAMES utf8mb4;
 
@@ -326,6 +327,49 @@ CREATE TABLE IF NOT EXISTS jdv_leaderboard_cache (
   computed_at   DATETIME     NOT NULL,   -- UTC
   payload       MEDIUMTEXT   NOT NULL,
   PRIMARY KEY (period, kind)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Migration 6: self-regulation (Phase 4, rules in admin/_jadavil_rules.php).
+
+-- Per event: the status it was published with, an admin override, the
+-- weighted verdict totals, and what readers see (the promoted translation
+-- per language, the other dates that passed), as JSON.
+CREATE TABLE IF NOT EXISTS jdv_event_rules (
+  event_id         BIGINT UNSIGNED NOT NULL,
+  base_status      VARCHAR(12)  NOT NULL,
+  override_status  VARCHAR(12)  NULL,
+  override_by      VARCHAR(32)  NULL,
+  override_note    VARCHAR(500) NULL,
+  override_at      DATETIME     NULL,
+  true_weight      DECIMAL(10,3) NOT NULL DEFAULT 0,
+  false_weight     DECIMAL(10,3) NOT NULL DEFAULT 0,
+  translations     TEXT         NULL,
+  alt_dates        TEXT         NULL,
+  computed_at      DATETIME     NULL,
+  PRIMARY KEY (event_id),
+  KEY idx_override (override_status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Agreeing with someone else's translation or other date.
+CREATE TABLE IF NOT EXISTS jdv_votes (
+  user_id        INT UNSIGNED NOT NULL,
+  engagement_id  BIGINT UNSIGNED NOT NULL,
+  value          TINYINT      NOT NULL DEFAULT 1,   -- 1 agree, 0 withdrawn
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, engagement_id),
+  KEY idx_engagement (engagement_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Reports on comments and testimonies. cleared = 1 once an admin restored it.
+CREATE TABLE IF NOT EXISTS jdv_flags (
+  user_id        INT UNSIGNED NOT NULL,
+  engagement_id  BIGINT UNSIGNED NOT NULL,
+  reason         VARCHAR(12)  NOT NULL,
+  cleared        TINYINT      NOT NULL DEFAULT 0,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, engagement_id),
+  KEY idx_engagement (engagement_id, cleared)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Sanity checks after running:

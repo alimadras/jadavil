@@ -45,8 +45,10 @@ const EVENT_SELECT =
             e.place_id, e.needs_location, e.relevance_score, e.witness_count, e.status,
             DATE_FORMAT(e.updated_at, '%Y-%m-%d %H:%i:%s.%f') AS updated_at,
             s.relevance_votes, s.relevance_sum, s.verdict_true, s.verdict_false,
-            s.alt_dates, s.translations, s.comments
-       FROM jdv_events e LEFT JOIN jdv_event_stats s ON s.event_id = e.id";
+            s.alt_dates, s.translations, s.comments,
+            r.translations AS shown_translations, r.alt_dates AS shown_alt_dates
+       FROM jdv_events e LEFT JOIN jdv_event_stats s ON s.event_id = e.id
+       LEFT JOIN jdv_event_rules r ON r.event_id = e.id";
 
 function jdv_int_or_null($v): ?int { return $v === null ? null : (int)$v; }
 function jdv_float_or_null($v): ?float { return $v === null ? null : (float)$v; }
@@ -144,6 +146,10 @@ function event_payloads(array $rows): array {
                 'translations' => (int)($r['translations'] ?? 0),
                 'comments' => (int)($r['comments'] ?? 0),
             ],
+            // Community-promoted translations {lang: {title, summary}} and the
+            // other dates that passed [{date, sources[], support}].
+            'translations' => (object)(json_decode((string)($r['shown_translations'] ?? ''), true) ?: []),
+            'alt_dates' => json_decode((string)($r['shown_alt_dates'] ?? ''), true) ?: [],
             'status' => $r['status'],
             'updated_at' => $r['updated_at'],
         ];

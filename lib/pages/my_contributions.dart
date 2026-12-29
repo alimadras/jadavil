@@ -2,14 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/data/point_rules.dart';
 import 'package:jadavil/pages/event_detail.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/engagement_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
-import 'package:jadavil/widgets/engage_sheets.dart' show kTranslationLanguages;
+import 'package:jadavil/widgets/engage_sheets.dart' show formatEngageDate, kTranslationLanguages;
 import 'package:jadavil/widgets/linen_background.dart';
 
 const _kindLabels = {
@@ -29,22 +28,6 @@ const _kindIcons = {
   EngageKind.comment: Icons.chat_bubble_outline,
   EngageKind.witness: Icons.visibility_outlined,
 };
-
-/// "15 Rajab 300 AH", "c. 1500", "March 44 BCE" from an engage `date` map.
-String formatEngageDate(Map<String, dynamic> d) {
-  final hijri = d['calendar'] == 'hijri';
-  final y = (d['year'] as num).toInt();
-  final year = hijri ? '$y AH' : (y <= 0 ? '${1 - y} BCE' : '$y');
-  final m = (d['month'] as num?)?.toInt();
-  final day = (d['day'] as num?)?.toInt();
-  final months = hijri ? kHijriMonths : kWesternMonths;
-  return switch (d['precision']) {
-    'day' when m != null && day != null => '$day ${months[m - 1]} $year',
-    'month' when m != null => '${months[m - 1]} $year',
-    'approximate' => 'c. $year',
-    _ => year,
-  };
-}
 
 /// One line describing what the reader did.
 String describeContribution(Map<String, dynamic> c) {

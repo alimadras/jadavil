@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/hijri.dart';
 import 'package:jadavil/services/calendar_service.dart';
+import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/date_badge.dart';
+import 'package:jadavil/widgets/engage_sheets.dart' show kTranslationLanguages;
 import 'package:jadavil/widgets/linen_background.dart';
 
-/// Hijri day adjustment (±2) with a live preview of today's date.
+/// Hijri day adjustment (±2) with a live preview of today's date, and the
+/// reading language for reader translations.
 class CalendarSettingsPage extends StatelessWidget {
   const CalendarSettingsPage({super.key});
 
@@ -14,7 +17,7 @@ class CalendarSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final jdn = jdnOfDateTime(DateTime.now());
     return Scaffold(
-      appBar: AppBar(title: const Text('Calendar')),
+      appBar: AppBar(title: const Text('Calendar & language')),
       body: LinenBackground(
         child: ValueListenableBuilder<HijriCalendar>(
           valueListenable: CalendarService.instance.calendar,
@@ -61,6 +64,31 @@ class CalendarSettingsPage extends StatelessWidget {
                         : null,
                   ),
                 ],
+              ),
+              const SizedBox(height: 32),
+              const Text('Reading language',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              const SizedBox(height: 6),
+              const Text(
+                'When readers have translated an event into this language and '
+                'others have agreed with the translation, you see it instead '
+                'of the original.',
+                style: TextStyle(height: 1.5, color: AppColors.onSurfaceMuted),
+              ),
+              const SizedBox(height: 8),
+              ValueListenableBuilder<String?>(
+                valueListenable: ReadingService.instance.lang,
+                builder: (context, lang, _) => DropdownButtonFormField<String?>(
+                  key: const ValueKey('reading_lang'),
+                  initialValue: lang,
+                  decoration: const InputDecoration(labelText: 'Show events in'),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('The original (English)')),
+                    for (final e in kTranslationLanguages.entries)
+                      DropdownMenuItem<String?>(value: e.key, child: Text(e.value)),
+                  ],
+                  onChanged: ReadingService.instance.setLang,
+                ),
               ),
             ],
           ),

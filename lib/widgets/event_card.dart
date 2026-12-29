@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:jadavil/models/event.dart';
+import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/theme.dart';
+import 'package:jadavil/widgets/engage_sheets.dart' show textDirectionFor;
 
 /// One "this day in history" card: year in both calendars, category,
 /// status, title, place, main characters and sources. Tapping opens the
@@ -17,7 +19,14 @@ class EventCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = event;
-    final extra = e.extraSummary;
+    return ValueListenableBuilder<String?>(
+      valueListenable: ReadingService.instance.lang,
+      builder: (context, lang, _) => _build(context, e, e.translationIn(lang)),
+    );
+  }
+
+  Widget _build(BuildContext context, HistEvent e, EventTranslation? tr) {
+    final extra = tr != null ? tr.summary : e.extraSummary;
     final people = e.people.take(maxPeopleChips).toList();
     final morePeople = e.people.length - people.length;
     final attribution = e.attributionSource;
@@ -41,7 +50,8 @@ class EventCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                e.title,
+                tr?.title ?? e.title,
+                textDirection: tr == null ? null : textDirectionFor(ReadingService.instance.lang.value),
                 style: const TextStyle(
                   fontSize: 16,
                   height: 1.3,

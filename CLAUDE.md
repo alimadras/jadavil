@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -16,7 +16,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
@@ -41,6 +41,11 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - Points: `point_rules.dart` mirrors the server's `POINT_RULES` only to show an optimistic "+N". Every `engage` answer carries the user row, which goes to `AuthService.applyServerUser`. **Change both rule tables together.**
 - `EngagePanel` sits at the bottom of `EventDetailPage` ("Your take"): counters, stars, verdict chips, Other date, Translate, I was there, and the discussion (`discussion` op). Any action takes a signed-out reader to `SignInPage` first. It reloads `mine` only when the sign-in state changes.
 - DB v2 added `outbox` and `mine` (non-destructive `onUpgrade`).
+
+### Self-regulation in the app (Phase 4)
+- **Reading language** (`lib/services/reading_service.dart`, `reading_lang_v1`, set on the *Calendar & language* page). `EventCard` and `EventDetailPage` show `HistEvent.translationIn(lang)` when readers promoted one (right-to-left for ur/ar/fa via `textDirectionFor`); the event page has a *show the original* toggle. No translation in that language → the original.
+- **Also dated**: `HistEvent.altDates` (other dates that passed) show in a box under the date, with their sources.
+- `EngagePanel` lists **Readers' proposals** (`proposals` op: everyone's translations and other dates, with support against the threshold) with an **Agree** chip (not on your own). Votes and **Report** (on others' comments/testimonies) go straight to the server, not through the queue. After a vote or a status-changing engagement, `onEventChanged` makes the page re-fetch the event.
 
 ### My contributions (`lib/pages/my_contributions.dart`)
 - Drawer entry for signed-in readers. Online and paged (`myContributions`, 50 a page, keyset on id). It first drains the outbox, so the history includes queued actions; a "N waiting to send" card with **Send now** shows while anything is queued.
@@ -143,6 +148,14 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - Every engagement recomputes `jdv_event_stats` and bumps the event's `updated_at` (so `refresh` carries the new `engagement` counters and `witness_count`).
   - `myEngagements {event_id}` (bearer) returns the caller's rows with their points. `discussion {event_id, limit, before_id}` (key only) returns visible comments and testimonies, newest first, with the author's public name only.
   - Engagements on events the caller can't see (removed, gated) are `not_found`.
+- **Self-regulation** (`_jadavil_rules.php`, migration 6: `jdv_event_rules`, `jdv_votes`, `jdv_flags`). **Every threshold lives in `JDV_RULES`**; everything is recomputed on write for the one event touched (`jdv_apply_rules`), no cron.
+  - Reader **weight**: under 3 days of Jadavil account (`jdv_profiles.created_at`) 0.25; otherwise 1 + 0.002 per point + 0.01 per day, capped at 5. Admins weigh 5.
+  - **Status**: verified when verdict weight ≥ 3 and ≥ 75% "true"; disputed when ≥ 40% "not true" or an other date passed; otherwise the status it was published with (`base_status`). A witness without a verdict counts as "true". `override_status` (set by the admin page) wins over everything.
+  - **Translations**: promoted when *other* readers' agreeing weight ≥ 2 (the author's vote never counts); the best per language is what readers see; the author gets +10 once (`promoted`, outside the daily cap).
+  - **Other dates**: grouped by date; support = proposers' weights + agreeing votes; ≥ 3 shows it on the card and disputes the event.
+  - **Flags**: a comment or testimony is hidden once flag weight ≥ 3 (`flag {engagement_id, reason: spam|abuse|off_topic|false}`, not your own).
+  - `vote {engagement_id, value}` agrees with a translation or other date (1 point once, kind `vote`, cap 20/day). `proposals {event_id}` lists them with `support`, `needed`, `my_vote`, `mine`, `shown`. The event payload adds `translations {lang: {title, summary}}` and `alt_dates [{date, sources, support}]`, and the event's `updated_at` moves whenever its status or these change.
+  - Ledger rows of a vote point at the voted-on engagement, so per-engagement point sums must filter `l.user_id = g.user_id`.
 - **`myContributions {kind?, limit ≤ 100, before_id?}`** (bearer): the caller's engagements newest first, each with `event {id, title, year, category, available}` and its `points`, plus `totals` per kind `{count, points, today, cap}` and the user row. An event the caller can no longer see (removed, gated) keeps the row with `title: null, available: false`, so gated text never leaks through the history.
 - **`leaderboard {period: week|month|all, kind, limit ≤ 100}`** (`_jadavil_leaderboard.php`): sums `jdv_points_ledger` from the period start (weeks start Monday 00:00 UTC; all-time + all kinds reads `jdv_profiles.points`), skipping hidden readers and zero totals. Rows `{rank, name, points, total, me?}` never carry user ids. The top list is cached in `jdv_leaderboard_cache` (migration 5) for `$JADAVIL_LEADERBOARD_TTL` seconds (default 600; a new week/month starts a fresh window). `me {rank, points, visible, in_top}` is always computed live.
 - **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
@@ -195,6 +208,8 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/services/auth_service.dart`, `lib/pages/sign_in.dart`, `lib/pages/account.dart`: sign-in state, sign-in page, account page.
 - `tools/admin/_jadavil_auth.php`: Google/Apple verification, users/tokens, `jdv_profiles`.
 - `tools/admin/_jadavil_engage.php`: engagement validation, `POINT_RULES`, ledger, stats, discussion.
+- `tools/admin/_jadavil_rules.php`: `JDV_RULES`, weights, status / promotion / other-date recompute, vote, flag, proposals.
+- `lib/services/reading_service.dart`: reading language.
 - `tools/admin/_jadavil_leaderboard.php`: leaderboard op and cache. `lib/pages/leaderboard.dart`: the page.
 - `lib/pages/my_contributions.dart`: the reader's history page.
 - `lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`: engagements in the app.

@@ -8,12 +8,14 @@ import 'package:jadavil/pages/shell.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/calendar_service.dart';
 import 'package:jadavil/services/engagement_service.dart';
+import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await CalendarService.instance.load();
+  await ReadingService.instance.load();
   // Restores the session from prefs; the `me` refresh runs unawaited.
   await AuthService.instance.load();
   unawaited(SyncService.instance.hydrate());
