@@ -376,23 +376,23 @@ function jdv_engagement_public(array $r, bool $mine): array {
         $e['points'] = (int)$r['points'];
         $e['status'] = $r['status'];
         if ($r['kind'] === 'comment') $e['client_id'] = $r['ukey'];
-    } elseif (array_key_exists('author', $r)) {
-        $e['author'] = $r['author'];
+    } elseif (array_key_exists('display_name', $r)) {
+        $e['author'] = jdv_public_name($r['alias'], $r['display_name']);
     }
     return $e;
 }
 
 /**
  * Public discussion of an event: comments and witness testimonies, newest
- * first, keyset-paged by id. Authors appear by public name only (alias,
- * else display name).
+ * first, keyset-paged by id. Authors appear by public name only
+ * (jdv_public_name).
  */
 function jdv_event_discussion(?array $user, int $eventId, int $limit, int $beforeId): array {
     jdv_engage_event($eventId, $user ?? ['id' => 0]);
     $stmt = db()->prepare(
         "SELECT g.id, g.kind, g.ukey, g.score, g.body, g.lang, g.extra, g.status,
                 DATE_FORMAT(g.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
-                COALESCE(NULLIF(p.alias, ''), NULLIF(u.display_name, ''), 'Reader') AS author
+                p.alias, u.display_name
            FROM jdv_engagements g
            JOIN users u ON u.id = g.user_id
            LEFT JOIN jdv_profiles p ON p.user_id = g.user_id

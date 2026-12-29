@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:jadavil/data/point_rules.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/linen_background.dart';
@@ -118,6 +119,20 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                 ),
                 const SizedBox(height: 8),
+                Builder(builder: (context) {
+                  final tier = badgeFor(u.points);
+                  final next = nextBadge(u.points);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    child: Text(
+                      next == null
+                          ? '${tier.name} (${tier.meaning}) · the highest rank'
+                          : '${tier.name} (${tier.meaning}) · ${next.needed} points to ${next.tier.name}',
+                      key: const ValueKey('tier'),
+                      style: const TextStyle(color: AppColors.onSurfaceMuted),
+                    ),
+                  );
+                }),
                 Row(
                   children: [
                     Expanded(child: _Stat(label: 'Points', value: '${u.points}')),
@@ -140,8 +155,9 @@ class _AccountPageState extends State<AccountPage> {
                         const Text('Leaderboard',
                             style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
                         const SizedBox(height: 4),
-                        const Text(
-                          'The board shows only your alias (or your name) and points.',
+                        Text(
+                          'Others see you as "${u.shownAs ?? u.publicName}". The board shows '
+                          'only that name and your points.',
                           style: TextStyle(color: AppColors.onSurfaceMuted, fontSize: 13),
                         ),
                         const SizedBox(height: 12),
@@ -152,7 +168,7 @@ class _AccountPageState extends State<AccountPage> {
                           enabled: !_busy,
                           decoration: InputDecoration(
                             labelText: 'Public alias',
-                            hintText: u.displayName ?? 'e.g. Kaatib of Surat',
+                            hintText: 'e.g. Kaatib of Surat',
                             errorText: _aliasError,
                           ),
                           onSubmitted: (_) => _saveAlias(),

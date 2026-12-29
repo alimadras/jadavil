@@ -10,7 +10,8 @@
 --
 -- Migration 2 (below) adds the published tables jdv_events, jdv_places,
 -- jdv_people, jdv_event_people, jdv_sources. Migration 3 adds jdv_profiles,
--- migration 4 jdv_engagements, jdv_points_ledger, jdv_event_stats.
+-- migration 4 jdv_engagements, jdv_points_ledger, jdv_event_stats,
+-- migration 5 jdv_leaderboard_cache.
 
 SET NAMES utf8mb4;
 
@@ -311,6 +312,20 @@ CREATE TABLE IF NOT EXISTS jdv_event_stats (
   comments         INT UNSIGNED NOT NULL DEFAULT 0,
   witnesses        INT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Migration 5: leaderboard cache (Phase 3). One row per (period, kind):
+-- the top list as JSON, recomputed when older than $JADAVIL_LEADERBOARD_TTL
+-- or when a new week / month starts (window_start changes).
+
+CREATE TABLE IF NOT EXISTS jdv_leaderboard_cache (
+  period        VARCHAR(8)   NOT NULL,   -- week | month | all
+  kind          VARCHAR(16)  NOT NULL,   -- all | verifiers | translators | witnesses | discussion | supporters
+  window_start  VARCHAR(19)  NOT NULL DEFAULT '',
+  computed_at   DATETIME     NOT NULL,   -- UTC
+  payload       MEDIUMTEXT   NOT NULL,
+  PRIMARY KEY (period, kind)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Sanity checks after running:

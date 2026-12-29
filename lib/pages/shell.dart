@@ -7,6 +7,7 @@ import 'package:jadavil/pages/account.dart';
 import 'package:jadavil/pages/sign_in.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/pages/calendar_settings.dart';
+import 'package:jadavil/pages/leaderboard.dart';
 import 'package:jadavil/pages/timeline.dart';
 import 'package:jadavil/pages/today.dart';
 import 'package:jadavil/services/calendar_service.dart';
@@ -80,6 +81,12 @@ class _ShellState extends State<Shell> {
                 label: 'Timeline',
                 selected: _index == 1,
                 onTap: () => _go(1),
+              ),
+              _NavTile(
+                icon: Icons.emoji_events_outlined,
+                label: 'Leaderboard',
+                selected: false,
+                onTap: () => _openPage(const LeaderboardPage()),
               ),
               const Divider(height: 24),
               ListenableBuilder(

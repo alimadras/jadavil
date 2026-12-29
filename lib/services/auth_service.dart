@@ -17,6 +17,7 @@ class AuthUser {
     this.email,
     this.displayName,
     this.alias,
+    this.shownAs,
     this.hasGoogle = false,
     this.hasApple = false,
     this.points = 0,
@@ -31,6 +32,9 @@ class AuthUser {
 
   /// Public name on the leaderboard; null means use [displayName].
   final String? alias;
+
+  /// What other readers see (server `public_name`: the alias, else "First L.").
+  final String? shownAs;
   final bool hasGoogle;
   final bool hasApple;
   final int points;
@@ -55,6 +59,7 @@ class AuthUser {
         email: j['email'] as String?,
         displayName: j['display_name'] as String?,
         alias: j['alias'] as String?,
+        shownAs: j['public_name'] as String?,
         hasGoogle: j['has_google'] == true,
         hasApple: j['has_apple'] == true,
         points: (j['points'] as num?)?.toInt() ?? 0,
@@ -68,6 +73,7 @@ class AuthUser {
         'email': email,
         'display_name': displayName,
         'alias': alias,
+        'public_name': shownAs,
         'has_google': hasGoogle,
         'has_apple': hasApple,
         'points': points,
