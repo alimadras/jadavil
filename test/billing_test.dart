@@ -252,7 +252,7 @@ void main() {
       iap.updates.add([_purchase('support_5', PurchaseStatus.purchased, token: 'tok-9')]);
       final r = await f;
       expect((r!.provider, r.tier, r.token, r.orderId), ('play', 'support_5', 'tok-9', 'GPA.1'));
-      expect(iap.completed, isEmpty, 'closed only after the server answered');
+      expect(iap.completed, isEmpty, reason: 'closed only after the server answered');
       await play.finish(r);
       expect(iap.completed, ['support_5']);
     });
