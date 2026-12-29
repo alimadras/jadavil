@@ -123,6 +123,8 @@ void main() {
     SyncService.instance.client = MockClient((_) async => throw http.ClientException('offline'));
     await tester.tap(find.text('This week'));
     await tester.pumpAndSettle();
-    expect(find.text('No points earned yet.'), findsNothing);
+    expect(find.text('No points earned this week yet.'), findsNothing);
+    expect(find.text("Couldn't load the leaderboard."), findsOneWidget);
+    expect(find.byKey(const ValueKey('me_bar')), findsNothing);
   });
 }

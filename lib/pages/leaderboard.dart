@@ -141,6 +141,10 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
     setState(() {
       _period = period ?? _period;
       _kind = kind ?? _kind;
+      // The old rows belong to another tab: never show them under this one.
+      _rows = null;
+      _me = null;
+      _asOf = null;
     });
     _load();
   }
