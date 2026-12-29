@@ -229,7 +229,7 @@ enum EventCategory {
 }
 
 enum EventStatus {
-  pending('Pending'),
+  pending('Not yet verified'),
   verified('Verified'),
   disputed('Disputed');
 

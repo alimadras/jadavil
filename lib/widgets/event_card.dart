@@ -51,7 +51,9 @@ class EventCard extends StatelessWidget {
                   YearTag(date: e.date),
                   const SizedBox(width: 10),
                   Expanded(child: _CategoryLine(event: e)),
-                  StatusChip(status: e.status),
+                  // Nearly every event waits for readers' votes: only the
+                  // outcome (verified / disputed) is worth a chip on a card.
+                  if (e.status != EventStatus.pending) StatusChip(status: e.status),
                 ],
               ),
               SizedBox(height: compact ? 8 : 10),
