@@ -24,6 +24,7 @@ const POINT_RULES = [
     'translation' => ['base' => 5,  'cap' => 100],
     'comment'     => ['base' => 2,  'cap' => 20],
     'witness'     => ['base' => 5,  'bonus' => 5, 'cap' => 50],    // bonus: with a testimony
+    'vote'        => ['base' => 1,  'cap' => 20],                  // agreeing with a translation / other date
 ];
 const ENGAGE_KINDS = ['relevance', 'verdict', 'alt_date', 'translation', 'comment', 'witness'];
 const ENGAGE_BATCH_MAX = 50;
@@ -133,16 +134,21 @@ function jdv_witness_allowed(array $ev): bool {
 
 /**
  * Award `reason` for an engagement once. Returns the points actually given
- * (0 when already awarded or the daily cap is used up).
+ * (0 when already awarded or the daily cap is used up). $capped = false
+ * skips the daily cap (e.g. a translation's promotion bonus).
  */
-function jdv_award(int $userId, string $kind, int $eventId, int $engagementId, string $reason, int $points): int {
-    $cap = POINT_RULES[$kind]['cap'];
-    $today = db()->prepare(
-        "SELECT COALESCE(SUM(points), 0) AS p FROM jdv_points_ledger
-          WHERE user_id = ? AND kind = ? AND created_at >= UTC_DATE()");
-    $today->bind_param('is', $userId, $kind);
-    $used = (int)fetch_one($today)['p'];
-    $give = max(0, min($points, $cap - $used));
+function jdv_award(int $userId, string $kind, int $eventId, int $engagementId, string $reason, int $points,
+                   bool $capped = true): int {
+    $give = $points;
+    if ($capped) {
+        $cap = POINT_RULES[$kind]['cap'];
+        $today = db()->prepare(
+            "SELECT COALESCE(SUM(points), 0) AS p FROM jdv_points_ledger
+              WHERE user_id = ? AND kind = ? AND reason <> 'promoted' AND created_at >= UTC_DATE()");
+        $today->bind_param('is', $userId, $kind);
+        $used = (int)fetch_one($today)['p'];
+        $give = max(0, min($points, $cap - $used));
+    }
     $ins = db()->prepare(
         "INSERT IGNORE INTO jdv_points_ledger (user_id, kind, event_id, engagement_id, reason, points, created_at)
          VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())");
@@ -303,6 +309,9 @@ function jdv_engage_one(array $user, array $it): array {
             $points += jdv_award($userId, $kind, $eventId, $id, 'bonus', $rule['bonus']);
         }
         jdv_refresh_event_stats($eventId);
+        if (in_array($kind, ['verdict', 'witness', 'translation', 'alt_date'], true)) {
+            jdv_apply_rules($eventId);
+        }
         db()->commit();
     } catch (Throwable $e) {
         db()->rollback();
@@ -341,7 +350,7 @@ function jdv_my_engagements(array $user, int $eventId): array {
     $stmt = db()->prepare(
         "SELECT g.id, g.kind, g.ukey, g.score, g.body, g.lang, g.extra, g.status,
                 DATE_FORMAT(g.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
-                COALESCE((SELECT SUM(l.points) FROM jdv_points_ledger l WHERE l.engagement_id = g.id), 0) AS points
+                COALESCE((SELECT SUM(l.points) FROM jdv_points_ledger l WHERE l.engagement_id = g.id AND l.user_id = g.user_id), 0) AS points
            FROM jdv_engagements g WHERE g.user_id = ? AND g.event_id = ? ORDER BY g.id");
     $uid = (int)$user['id'];
     $stmt->bind_param('ii', $uid, $eventId);
@@ -390,7 +399,7 @@ function jdv_engagement_public(array $r, bool $mine): array {
 function jdv_event_discussion(?array $user, int $eventId, int $limit, int $beforeId): array {
     jdv_engage_event($eventId, $user ?? ['id' => 0]);
     $stmt = db()->prepare(
-        "SELECT g.id, g.kind, g.ukey, g.score, g.body, g.lang, g.extra, g.status,
+        "SELECT g.id, g.user_id, g.kind, g.ukey, g.score, g.body, g.lang, g.extra, g.status,
                 DATE_FORMAT(g.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
                 p.alias, u.display_name
            FROM jdv_engagements g
@@ -404,7 +413,10 @@ function jdv_event_discussion(?array $user, int $eventId, int $limit, int $befor
     $rows = fetch_all($stmt);
     $more = count($rows) > $limit;
     $out = [];
-    foreach (array_slice($rows, 0, $limit) as $r) $out[] = jdv_engagement_public($r, false);
+    $uid = $user === null ? 0 : (int)$user['id'];
+    foreach (array_slice($rows, 0, $limit) as $r) {
+        $out[] = jdv_engagement_public($r, false) + ['mine' => (int)$r['user_id'] === $uid];
+    }
     return ['items' => $out, 'more' => $more];
 }
 
@@ -424,7 +436,7 @@ function jdv_my_contributions(array $user, ?string $kind, int $limit, int $befor
     $stmt = db()->prepare(
         "SELECT g.id, g.event_id, g.kind, g.ukey, g.score, g.body, g.lang, g.extra, g.status,
                 DATE_FORMAT(g.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
-                COALESCE((SELECT SUM(l.points) FROM jdv_points_ledger l WHERE l.engagement_id = g.id), 0) AS points,
+                COALESCE((SELECT SUM(l.points) FROM jdv_points_ledger l WHERE l.engagement_id = g.id AND l.user_id = g.user_id), 0) AS points,
                 CASE WHEN $vis THEN e.title END AS event_title,
                 CASE WHEN $vis THEN e.date_display_year END AS event_year,
                 CASE WHEN $vis THEN e.category END AS event_category

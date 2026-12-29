@@ -31,6 +31,8 @@
 //   myContributions   -> the caller's history, totals, today vs caps (bearer)
 //   discussion        -> public comments + testimonies of one event
 //   leaderboard       -> top readers per period / kind (+ the caller's rank)
+//   proposals         -> everyone's translations + other dates, with support
+//   vote / flag       -> agree with a proposal / report a comment (bearer)
 
 declare(strict_types=1);
 
@@ -168,6 +170,7 @@ require_once __DIR__ . '/admin/_jadavil_events.php';
 require_once __DIR__ . '/admin/_jadavil_auth.php';
 require_once __DIR__ . '/admin/_jadavil_engage.php';
 require_once __DIR__ . '/admin/_jadavil_leaderboard.php';
+require_once __DIR__ . '/admin/_jadavil_rules.php';
 
 /** Signed-in user row or 401. */
 function require_user(): array {
@@ -188,7 +191,7 @@ try {
         $tables = [];
         foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people',
                   'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats',
-                  'jdv_leaderboard_cache'] as $t) {
+                  'jdv_leaderboard_cache', 'jdv_event_rules', 'jdv_votes', 'jdv_flags'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
@@ -286,6 +289,28 @@ try {
         if ($kind !== null && !in_array($kind, ENGAGE_KINDS, true)) fail(400, 'field:kind');
         ok(jdv_my_contributions($u, $kind, in_int($body, 'limit', 1, 100, 50),
             in_int($body, 'before_id', 1, PHP_INT_MAX, PHP_INT_MAX)));
+    }
+
+    case 'vote': {
+        $u = require_user();
+        if (!is_bool($body['value'] ?? true)) fail(400, 'field:value');
+        ok(jdv_vote($u, in_int($body, 'engagement_id', 1, PHP_INT_MAX), (bool)($body['value'] ?? true)));
+    }
+
+    case 'flag': {
+        $u = require_user();
+        $reason = $body['reason'] ?? 'spam';
+        if (!in_array($reason, FLAG_REASONS, true)) fail(400, 'field:reason');
+        ok(jdv_flag($u, in_int($body, 'engagement_id', 1, PHP_INT_MAX), $reason));
+    }
+
+    case 'proposals': {
+        $id = in_int($body, 'event_id', 1, PHP_INT_MAX);
+        try {
+            ok(jdv_proposals(current_user_row(), $id));
+        } catch (EngageError $e) {
+            fail(404, 'not_found');
+        }
     }
 
     case 'discussion': {

@@ -21,6 +21,8 @@ class HistEvent {
     required this.relevance,
     required this.witnessCount,
     this.engagement = const EventEngagement(),
+    this.translations = const {},
+    this.altDates = const [],
     required this.status,
     required this.updatedAt,
   });
@@ -43,6 +45,15 @@ class HistEvent {
 
   /// Community counters from the server (relevance marks, verdicts, ...).
   final EventEngagement engagement;
+
+  /// Reader-promoted translations, by language code.
+  final Map<String, EventTranslation> translations;
+
+  /// Other dates enough readers backed (these make the event disputed).
+  final List<AltDateClaim> altDates;
+
+  /// The translation for [lang], if readers promoted one.
+  EventTranslation? translationIn(String? lang) => lang == null ? null : translations[lang];
   final EventStatus status;
   final String updatedAt;
 
@@ -91,6 +102,16 @@ class HistEvent {
         engagement: j['engagement'] is Map
             ? EventEngagement.fromJson((j['engagement'] as Map).cast<String, dynamic>())
             : const EventEngagement(),
+        translations: {
+          if (j['translations'] is Map)
+            for (final e in (j['translations'] as Map).entries)
+              if (e.value is Map)
+                e.key as String: EventTranslation.fromJson((e.value as Map).cast<String, dynamic>()),
+        },
+        altDates: [
+          for (final a in (j['alt_dates'] as List? ?? const []))
+            if (a is Map) AltDateClaim.fromJson(a.cast<String, dynamic>()),
+        ],
         status: EventStatus.parse(j['status'] as String?),
         updatedAt: j['updated_at'] as String? ?? '',
       );
@@ -112,9 +133,43 @@ class HistEvent {
         'relevance': relevance,
         'witness_count': witnessCount,
         'engagement': engagement.toJson(),
+        'translations': {for (final e in translations.entries) e.key: e.value.toJson()},
+        'alt_dates': [for (final a in altDates) a.toJson()],
         'status': status.name,
         'updated_at': updatedAt,
       };
+}
+
+class EventTranslation {
+  const EventTranslation({required this.title, this.summary});
+  final String title;
+  final String? summary;
+
+  factory EventTranslation.fromJson(Map<String, dynamic> j) =>
+      EventTranslation(title: j['title'] as String? ?? '', summary: j['summary'] as String?);
+
+  Map<String, dynamic> toJson() => {'title': title, 'summary': summary};
+}
+
+/// An other date that passed the community threshold: the date as the
+/// reader entered it ({calendar, year, month?, day?, precision}), its
+/// sources and the weight behind it.
+class AltDateClaim {
+  const AltDateClaim({required this.date, this.sources = const [], this.support = 0});
+  final Map<String, dynamic> date;
+  final List<Map<String, dynamic>> sources;
+  final double support;
+
+  factory AltDateClaim.fromJson(Map<String, dynamic> j) => AltDateClaim(
+        date: (j['date'] as Map?)?.cast<String, dynamic>() ?? const {},
+        sources: [
+          for (final s in (j['sources'] as List? ?? const []))
+            if (s is Map) s.cast<String, dynamic>(),
+        ],
+        support: (j['support'] as num?)?.toDouble() ?? 0,
+      );
+
+  Map<String, dynamic> toJson() => {'date': date, 'sources': sources, 'support': support};
 }
 
 /// Server-side engagement counters of an event (`engagement` in the payload).

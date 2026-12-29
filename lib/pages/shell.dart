@@ -116,7 +116,7 @@ class _ShellState extends State<Shell> {
               ),
               _NavTile(
                 icon: Icons.calendar_month_outlined,
-                label: 'Calendar',
+                label: 'Calendar & language',
                 selected: false,
                 onTap: () => _openPage(const CalendarSettingsPage()),
               ),

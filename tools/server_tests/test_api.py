@@ -896,6 +896,121 @@ class ApiTest(unittest.TestCase):
         finally:
             self.sql(f"UPDATE jdv_events SET section='general' WHERE id={other}")
 
+    # ---- self-regulation (Phase 4) ----
+
+    T10, T11, T13 = "a1" * 32, "a2" * 32, "a3" * 32
+
+    def rules_setup(self):
+        """Readers 2, 10, 11, 13 are a month old; 1 is an admin (full weight)."""
+        self.seed_board()
+        self.sql(f"INSERT IGNORE INTO auth_tokens (token, user_id) VALUES "
+                 f"('{self.T10}',10),('{self.T11}',11),('{self.T13}',13);"
+                 "INSERT IGNORE INTO jdv_profiles (user_id) VALUES (1);"
+                 "UPDATE jdv_profiles SET created_at = NOW() - INTERVAL 30 DAY, points = 0;"
+                 "DELETE FROM jdv_points_ledger;")
+        return self.visible_event("category='event' AND jdn IS NOT NULL AND id NOT IN "
+                                  "(SELECT event_id FROM jdv_engagements)")
+
+    def ev(self, eid):
+        return self.call({"op": "event", "id": eid})[1]["event"]
+
+    def say(self, eid, value, token):
+        r = self.engage([{"event_id": eid, "kind": "verdict", "value": value}], token=token)[1]
+        self.assertTrue(r["results"][0]["ok"], r)
+
+    def test_60_status_from_weighted_verdicts(self):
+        eid = self.rules_setup()
+        base = self.ev(eid)["status"]
+        self.say(eid, True, PLAIN_TOKEN)
+        self.assertEqual(self.ev(eid)["status"], base, "one reader is not enough")
+        self.say(eid, True, self.T10)
+        self.say(eid, True, self.T11)
+        e = self.ev(eid)
+        self.assertEqual(e["status"], "verified")
+        # The client's refresh sees it.
+        self.assertIn(eid, self.refresh_all()[0], "refresh carries the new status")
+        # A brand-new account barely counts (0.25).
+        self.sql("UPDATE jdv_profiles SET created_at = NOW() WHERE user_id = 13")
+        self.say(eid, False, self.T13)
+        self.assertEqual(self.ev(eid)["status"], "verified")
+        # A heavyweight "not true" (admin, weight 5) disputes it.
+        self.say(eid, False, USER_TOKEN)
+        self.assertEqual(self.ev(eid)["status"], "disputed")
+        # An admin override wins over the community.
+        self.sql(f"UPDATE jdv_event_rules SET override_status = 'verified' WHERE event_id = {eid}")
+        self.say(eid, False, self.T13)
+        self.assertEqual(self.ev(eid)["status"], "verified")
+        self.sql(f"UPDATE jdv_event_rules SET override_status = NULL WHERE event_id = {eid}")
+
+    def test_61_translation_promotion(self):
+        eid = self.rules_setup()
+        r = self.engage([{"event_id": eid, "kind": "translation", "lang": "ur", "title": "پہلا ترجمہ"}],
+                        token=self.T10)[1]
+        self.assertTrue(r["results"][0]["ok"], r)
+        props = self.call({"op": "proposals", "event_id": eid}, token=self.T11)[1]
+        tr = props["translations"][0]
+        self.assertEqual((tr["author"], tr["mine"], tr["shown"], tr["support"]), ("Fatema S.", False, False, 0.0))
+        tid = tr["id"]
+        self.assertEqual(self.call({"op": "vote", "engagement_id": tid}, token=self.T10)[1]["error"], "own")
+        v = self.call({"op": "vote", "engagement_id": tid}, token=self.T11)[1]
+        self.assertEqual(v["points"], 1)
+        self.assertEqual(self.ev(eid)["translations"], {}, "one vote (weight 1.3) is below 2.0")
+        self.call({"op": "vote", "engagement_id": tid}, token=self.T13)
+        self.assertEqual(self.ev(eid)["translations"], {"ur": {"title": "پہلا ترجمہ", "summary": None}})
+        bonus = self.sql(f"SELECT points FROM jdv_points_ledger WHERE engagement_id = {tid} AND reason = 'promoted'")
+        self.assertEqual(int(bonus[0]["points"]), 10)
+        # Voting again pays nothing; the author's history excludes voters' points.
+        self.assertEqual(self.call({"op": "vote", "engagement_id": tid}, token=self.T13)[1]["points"], 0)
+        mine = self.call({"op": "myEngagements", "event_id": eid}, token=self.T10)[1]["items"]
+        self.assertEqual(mine[0]["points"], 5 + 10)
+        # A better-supported translation replaces it.
+        self.engage([{"event_id": eid, "kind": "translation", "lang": "ur", "title": "بہتر ترجمہ"}], token=PLAIN_TOKEN)
+        better = [t for t in self.call({"op": "proposals", "event_id": eid})[1]["translations"]
+                  if t["title"] == "بہتر ترجمہ"][0]
+        for tok in (USER_TOKEN, self.T11):
+            self.call({"op": "vote", "engagement_id": better["id"]}, token=tok)
+        self.assertEqual(self.ev(eid)["translations"]["ur"]["title"], "بہتر ترجمہ")
+        # Withdrawing votes un-promotes.
+        for tok in (USER_TOKEN, self.T11):
+            self.call({"op": "vote", "engagement_id": better["id"], "value": False}, token=tok)
+        self.assertEqual(self.ev(eid)["translations"]["ur"]["title"], "پہلا ترجمہ")
+
+    def test_62_other_date_passes_and_disputes(self):
+        eid = self.rules_setup()
+        base = self.ev(eid)["status"]
+        date = {"calendar": "western", "year": 1111, "precision": "year"}
+        self.engage([{"event_id": eid, "kind": "alt_date", "date": date, "source": {"title": "Chronicle A"}}],
+                    token=PLAIN_TOKEN)
+        self.assertEqual((self.ev(eid)["alt_dates"], self.ev(eid)["status"]), ([], base))
+        self.engage([{"event_id": eid, "kind": "alt_date", "date": date, "source": {"title": "Chronicle B"}}],
+                    token=self.T10)
+        self.assertEqual(self.ev(eid)["alt_dates"], [], "two proposers (2.6) are below 3.0")
+        claim = self.call({"op": "proposals", "event_id": eid})[1]["alt_dates"][0]
+        self.assertEqual(claim["needed"], 3.0)
+        self.call({"op": "vote", "engagement_id": claim["id"]}, token=self.T13)
+        e = self.ev(eid)
+        self.assertEqual(e["status"], "disputed")
+        self.assertEqual(len(e["alt_dates"]), 1)
+        shown = e["alt_dates"][0]
+        self.assertEqual((shown["date"]["year"], shown["date"]["precision"]), (1111, "year"))
+        self.assertEqual(sorted(s["title"] for s in shown["sources"]), ["Chronicle A", "Chronicle B"])
+        self.assertGreaterEqual(shown["support"], 3.0)
+
+    def test_63_flags_hide_comments(self):
+        eid = self.rules_setup()
+        self.engage([{"client_id": "flagme-0001", "event_id": eid, "kind": "comment", "text": "buy pills"}],
+                    token=PLAIN_TOKEN)
+        cid = self.call({"op": "discussion", "event_id": eid})[1]["items"][0]["id"]
+        self.assertEqual(self.call({"op": "flag", "engagement_id": cid}, token=PLAIN_TOKEN)[1]["error"], "own")
+        self.assertEqual(self.call({"op": "flag", "engagement_id": cid, "reason": "nope"}, token=self.T10)[0], 400)
+        self.assertFalse(self.call({"op": "flag", "engagement_id": cid}, token=self.T10)[1]["hidden"])
+        self.assertFalse(self.call({"op": "flag", "engagement_id": cid, "reason": "abuse"}, token=self.T11)[1]["hidden"])
+        self.assertTrue(self.call({"op": "flag", "engagement_id": cid}, token=self.T13)[1]["hidden"])
+        self.assertEqual(self.call({"op": "discussion", "event_id": eid})[1]["items"], [])
+        self.assertEqual(self.ev(eid)["engagement"]["comments"], 0)
+        # Votes only go to translations / other dates.
+        self.assertEqual(self.call({"op": "vote", "engagement_id": cid}, token=self.T10)[0], 404)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,10 +3,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/models/event.dart';
+import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/engage_panel.dart';
+import 'package:jadavil/widgets/engage_sheets.dart'
+    show formatEngageDate, kTranslationLanguages, textDirectionFor;
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/linen_background.dart';
 
@@ -27,6 +30,7 @@ class EventDetailPage extends StatefulWidget {
 class _EventDetailPageState extends State<EventDetailPage> {
   late HistEvent _event = widget.event;
   bool _gone = false;
+  bool _original = false;
 
   @override
   void initState() {
@@ -49,8 +53,17 @@ class _EventDetailPageState extends State<EventDetailPage> {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: ReadingService.instance.lang,
+      builder: (context, lang, _) => _buildPage(context, lang),
+    );
+  }
+
+  Widget _buildPage(BuildContext context, String? lang) {
     final e = _event;
-    final extra = e.extraSummary;
+    final tr = _original ? null : e.translationIn(lang);
+    final hasTr = e.translationIn(lang) != null;
+    final extra = tr != null ? tr.summary : e.extraSummary;
     return Scaffold(
       appBar: AppBar(title: Text(e.category.label)),
       body: LinenBackground(
@@ -83,7 +96,8 @@ class _EventDetailPageState extends State<EventDetailPage> {
             ),
             const SizedBox(height: 14),
             Text(
-              e.title,
+              tr?.title ?? e.title,
+              textDirection: tr == null ? null : textDirectionFor(lang),
               style: const TextStyle(
                 fontSize: 21,
                 height: 1.3,
@@ -107,9 +121,28 @@ class _EventDetailPageState extends State<EventDetailPage> {
                 style: const TextStyle(
                     fontWeight: FontWeight.w600, color: AppColors.onSurfaceMuted),
               ),
+            if (hasTr)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('toggle_original'),
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
+                  icon: const Icon(Icons.translate, size: 16),
+                  label: Text(_original
+                      ? 'Show the ${kTranslationLanguages[lang] ?? lang} translation'
+                      : 'Translated by readers · show the original'),
+                  onPressed: () => setState(() => _original = !_original),
+                ),
+              ),
+            if (e.altDates.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _AltDates(claims: e.altDates),
+            ],
             if (extra != null) ...[
               const SizedBox(height: 14),
-              Text(extra, style: const TextStyle(fontSize: 15, height: 1.4)),
+              Text(extra,
+                  textDirection: tr == null ? null : textDirectionFor(lang),
+                  style: const TextStyle(fontSize: 15, height: 1.4)),
             ],
             if (e.details != null && e.details!.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -150,7 +183,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
               const Text('No sources recorded.',
                   style: TextStyle(color: AppColors.onSurfaceMuted)),
             const _Heading('Your take'),
-            EngagePanel(key: ValueKey('engage-${e.id}'), event: e),
+            EngagePanel(key: ValueKey('engage-${e.id}'), event: e, onEventChanged: _reload),
           ],
         ),
       ),
@@ -167,6 +200,34 @@ Future<void> _open(BuildContext context, String url) async {
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Could not open the link')));
   }
+}
+
+/// "Also dated": other dates readers backed with sources.
+class _AltDates extends StatelessWidget {
+  const _AltDates({required this.claims});
+  final List<AltDateClaim> claims;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const ValueKey('alt_dates'),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.disputedBg,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Also dated', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.disputedFg)),
+          for (final c in claims)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '${formatEngageDate(c.date)}'
+                '${c.sources.isEmpty ? '' : ' · ${c.sources.map((s) => s['title']).whereType<String>().join(', ')}'}',
+                style: const TextStyle(color: AppColors.disputedFg),
+              ),
+            ),
+        ]),
+      );
 }
 
 class _Heading extends StatelessWidget {

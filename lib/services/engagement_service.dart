@@ -246,6 +246,24 @@ class EngagementService {
     return body;
   }
 
+  /// Everyone's translations and other dates on an event, with support.
+  Future<Map<String, dynamic>> proposals(int eventId) =>
+      SyncService.instance.call({'op': 'proposals', 'event_id': eventId});
+
+  /// Agree with (or withdraw from) a translation or other date. Online
+  /// only: a vote is cheap to redo, so it is not queued.
+  Future<int> vote(int engagementId, bool value) async {
+    final b = await SyncService.instance.call({'op': 'vote', 'engagement_id': engagementId, 'value': value});
+    if (b['user'] is Map) await AuthService.instance.applyServerUser(b['user']);
+    return (b['points'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Report a comment or testimony. Returns whether it is now hidden.
+  Future<bool> flag(int engagementId, String reason) async {
+    final b = await SyncService.instance.call({'op': 'flag', 'engagement_id': engagementId, 'reason': reason});
+    return b['hidden'] == true;
+  }
+
   /// Sign-out: send what can be sent, then forget this reader's state.
   Future<void> forgetReader() async {
     await drain();

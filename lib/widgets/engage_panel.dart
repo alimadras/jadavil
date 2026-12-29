@@ -19,9 +19,13 @@ import 'package:jadavil/widgets/engage_sheets.dart';
 /// Reading is open to everyone; any action asks a signed-out reader to sign
 /// in first. Actions are local-first ([EngagementService]).
 class EngagePanel extends StatefulWidget {
-  const EngagePanel({super.key, required this.event});
+  const EngagePanel({super.key, required this.event, this.onEventChanged});
 
   final HistEvent event;
+
+  /// Called after an action that can change the event itself (status,
+  /// promoted translations, other dates), so the page re-fetches it.
+  final VoidCallback? onEventChanged;
 
   @override
   State<EngagePanel> createState() => _EngagePanelState();
@@ -35,6 +39,8 @@ class _EngagePanelState extends State<EngagePanel> {
   bool _discussionFailed = false;
   bool _busy = false;
   final _comment = TextEditingController();
+  List<Map<String, dynamic>> _trProposals = const [];
+  List<Map<String, dynamic>> _altProposals = const [];
 
   int get _id => widget.event.id;
 
@@ -45,6 +51,78 @@ class _EngagePanelState extends State<EngagePanel> {
     AuthService.instance.addListener(_onAuth);
     unawaited(_loadMine());
     unawaited(_loadDiscussion());
+    unawaited(_loadProposals());
+  }
+
+  Future<void> _loadProposals() async {
+    if (!SyncService.instance.isConfigured) return;
+    try {
+      final p = await EngagementService.instance.proposals(_id);
+      if (!mounted) return;
+      setState(() {
+        _trProposals = [for (final t in (p['translations'] as List? ?? const [])) (t as Map).cast<String, dynamic>()];
+        _altProposals = [for (final a in (p['alt_dates'] as List? ?? const [])) (a as Map).cast<String, dynamic>()];
+      });
+    } catch (_) {}
+  }
+
+  void _snack(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _vote(Map<String, dynamic> p) async {
+    if (_busy || !await _ensureSignedIn() || !mounted) return;
+    final agree = p['my_vote'] != true;
+    setState(() => _busy = true);
+    try {
+      final pts = await EngagementService.instance.vote((p['id'] as num).toInt(), agree);
+      if (!mounted) return;
+      _snack(agree ? (pts > 0 ? 'Agreed · +$pts point${pts == 1 ? '' : 's'}' : 'Agreed') : 'Vote withdrawn');
+      await _loadProposals();
+      widget.onEventChanged?.call();
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.error == 'own' ? 'You cannot vote for your own proposal.' : 'Not saved (${e.error})');
+    } catch (_) {
+      if (mounted) _snack('Could not reach Jadavil. Try again when you are online.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _flag(Map<String, dynamic> item) async {
+    if (!await _ensureSignedIn() || !mounted) return;
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Report this'),
+        children: [
+          for (final r in const {
+            'spam': 'Spam or advertising',
+            'abuse': 'Abusive or hateful',
+            'off_topic': 'Off topic',
+            'false': 'Deliberately false',
+          }.entries)
+            SimpleDialogOption(
+              key: ValueKey('flag_${r.key}'),
+              onPressed: () => Navigator.pop(context, r.key),
+              child: Text(r.value),
+            ),
+        ],
+      ),
+    );
+    if (reason == null || !mounted) return;
+    try {
+      final hidden = await EngagementService.instance.flag((item['id'] as num).toInt(), reason);
+      if (!mounted) return;
+      _snack(hidden ? 'Reported and hidden. Thank you.' : 'Reported. Thank you.');
+      if (hidden) await _loadDiscussion();
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.error == 'own' ? 'That is your own comment.' : 'Not sent (${e.error})');
+    } catch (_) {
+      if (mounted) _snack('Could not reach Jadavil. Try again when you are online.');
+    }
   }
 
   @override
@@ -132,6 +210,10 @@ class _EngagePanelState extends State<EngagePanel> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(msg)));
       if (kind == EngageKind.comment || kind == EngageKind.witness) unawaited(_loadDiscussion());
+      if (kind == EngageKind.translation || kind == EngageKind.altDate) unawaited(_loadProposals());
+      if (r.sent && r.error == null && kind != EngageKind.comment && kind != EngageKind.relevance) {
+        widget.onEventChanged?.call();
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -269,6 +351,36 @@ class _EngagePanelState extends State<EngagePanel> {
               ),
           ],
         ),
+        if (_trProposals.isNotEmpty || _altProposals.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          const Text(
+            "READERS' PROPOSALS",
+            style: TextStyle(fontSize: 12, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: AppColors.accent),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 2, bottom: 4),
+            child: Text('Agree with the ones you can vouch for. Enough agreement puts them on the card.',
+                style: TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12)),
+          ),
+          for (final t in _trProposals)
+            _ProposalTile(
+              key: ValueKey('proposal_${t['id']}'),
+              icon: Icons.translate,
+              title: '${kTranslationLanguages[t['lang']] ?? t['lang']}: ${t['title']}',
+              titleDirection: textDirectionFor(t['lang'] as String?),
+              proposal: t,
+              onVote: _busy ? null : () => _vote(t),
+            ),
+          for (final a in _altProposals)
+            _ProposalTile(
+              key: ValueKey('proposal_${a['id']}'),
+              icon: Icons.event_note_outlined,
+              title: '${a['date'] is Map ? formatEngageDate((a['date'] as Map).cast()) : '?'}'
+                  '${(a['source'] as Map?)?['title'] == null ? '' : ' · ${(a['source'] as Map)['title']}'}',
+              proposal: a,
+              onVote: _busy ? null : () => _vote(a),
+            ),
+        ],
         const SizedBox(height: 20),
         Text(
           g.comments > 0 ? 'DISCUSSION (${g.comments})' : 'DISCUSSION',
@@ -308,7 +420,7 @@ class _EngagePanelState extends State<EngagePanel> {
             padding: EdgeInsets.only(top: 8),
             child: Text('No comments yet.', style: TextStyle(color: AppColors.onSurfaceMuted)),
           ),
-        for (final d in _discussion) _DiscussionTile(item: d),
+        for (final d in _discussion) _DiscussionTile(item: d, onFlag: d['mine'] == true ? null : () => _flag(d)),
         if (_more)
           TextButton(onPressed: () => _loadDiscussion(more: true), child: const Text('Older comments')),
       ],
@@ -317,8 +429,9 @@ class _EngagePanelState extends State<EngagePanel> {
 }
 
 class _DiscussionTile extends StatelessWidget {
-  const _DiscussionTile({required this.item});
+  const _DiscussionTile({required this.item, this.onFlag});
   final Map<String, dynamic> item;
+  final VoidCallback? onFlag;
 
   @override
   Widget build(BuildContext context) {
@@ -342,9 +455,78 @@ class _DiscussionTile extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(when, style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12)),
+          const Spacer(),
+          if (onFlag != null)
+            IconButton(
+              key: ValueKey('flag_${item['id']}'),
+              tooltip: 'Report',
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: onFlag,
+              icon: const Icon(Icons.outlined_flag, color: AppColors.onSurfaceMuted),
+            ),
         ]),
         const SizedBox(height: 2),
         Text(text, style: const TextStyle(height: 1.35)),
+      ]),
+    );
+  }
+}
+
+/// A translation or other date someone proposed, with its support and an
+/// Agree toggle (not on your own).
+class _ProposalTile extends StatelessWidget {
+  const _ProposalTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.proposal,
+    required this.onVote,
+    this.titleDirection,
+  });
+  final IconData icon;
+  final String title;
+  final Map<String, dynamic> proposal;
+  final VoidCallback? onVote;
+  final TextDirection? titleDirection;
+
+  @override
+  Widget build(BuildContext context) {
+    final mine = proposal['mine'] == true;
+    final agreed = proposal['my_vote'] == true;
+    final shown = proposal['shown'] == true;
+    final support = (proposal['support'] as num?)?.toDouble() ?? 0;
+    final needed = (proposal['needed'] as num?)?.toDouble() ?? 1;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(children: [
+        Icon(icon, size: 18, color: AppColors.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, textDirection: titleDirection, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(
+              '${mine ? 'Yours' : proposal['author'] ?? 'Reader'}'
+              '${shown ? ' · on the card' : ''}',
+              style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12),
+            ),
+            const SizedBox(height: 4),
+            LinearProgressIndicator(
+              value: (support / needed).clamp(0, 1).toDouble(),
+              minHeight: 3,
+              backgroundColor: AppColors.divider,
+              color: AppColors.pointsAccent,
+            ),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        if (!mine)
+          FilterChip(
+            key: ValueKey('agree_${proposal['id']}'),
+            label: Text(agreed ? 'Agreed' : 'Agree'),
+            selected: agreed,
+            onSelected: onVote == null ? null : (_) => onVote!(),
+          ),
       ]),
     );
   }

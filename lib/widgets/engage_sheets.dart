@@ -3,6 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/theme.dart';
 
+/// "15 Rajab 300 AH", "c. 1500", "March 44 BCE" from an engage `date` map.
+String formatEngageDate(Map<String, dynamic> d) {
+  final hijri = d['calendar'] == 'hijri';
+  final y = (d['year'] as num).toInt();
+  final year = hijri ? '$y AH' : (y <= 0 ? '${1 - y} BCE' : '$y');
+  final m = (d['month'] as num?)?.toInt();
+  final day = (d['day'] as num?)?.toInt();
+  final months = hijri ? kHijriMonths : kWesternMonths;
+  return switch (d['precision']) {
+    'day' when m != null && day != null => '$day ${months[m - 1]} $year',
+    'month' when m != null => '${months[m - 1]} $year',
+    'approximate' => 'c. $year',
+    _ => year,
+  };
+}
+
 /// Bottom sheets that collect an engagement's fields. Each returns the
 /// `engage` item fields, or null when cancelled. Validation mirrors the
 /// server (`_jadavil_engage.php`), which has the last word.
@@ -280,6 +296,9 @@ const kTranslationLanguages = <String, String>{
 };
 
 const _rtl = {'ur', 'ar', 'fa'};
+
+/// Right-to-left for Urdu, Arabic and Persian.
+TextDirection textDirectionFor(String? lang) => _rtl.contains(lang) ? TextDirection.rtl : TextDirection.ltr;
 
 /// The event's title and summary in another language.
 Future<Map<String, Object?>?> showTranslateSheet(BuildContext context,
