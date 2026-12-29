@@ -234,16 +234,98 @@ function jdv_user_public(int $userId): array {
         'rank' => $rank,
         'leaderboard_visible' => $visible,
         'fatimid_access' => $p['fatimid_access'],
+        'guest' => jdv_is_guest($userId),
     ];
 }
 
-/** Sign in with a verified identity: users row, profile, fresh token. */
-function jdv_sign_in(string $provider, array $claims, ?string $nameOverride = null): array {
+/**
+ * Sign in with a verified identity: users row, profile, fresh token.
+ *
+ * $current is the caller's signed-in user (bearer), if any. When that is a
+ * guest and the identity has no account yet, the identity is attached to the
+ * guest's own row: the reader keeps every point and contribution. When the
+ * identity already has an account, that account signs in and the answer
+ * carries `guest_left` (the guest's points stay with the guest).
+ */
+function jdv_sign_in(string $provider, array $claims, ?string $nameOverride = null, ?array $current = null): array {
     $email = isset($claims['email']) && is_string($claims['email']) ? mb_substr($claims['email'], 0, 255) : null;
     $name = $nameOverride ?? (isset($claims['name']) && is_string($claims['name']) ? $claims['name'] : null);
     $name = $name === null || trim($name) === '' ? null : mb_substr(trim($name), 0, 128);
-    $userId = jdv_upsert_user($provider, (string)$claims['sub'], $email, $name);
-    return ['token' => jdv_issue_token($userId), 'user' => jdv_user_public($userId)];
+    $sub = (string)$claims['sub'];
+    $extra = [];
+    $guestId = $current !== null && jdv_is_guest((int)$current['id']) ? (int)$current['id'] : null;
+    if ($guestId !== null) {
+        $col = $provider === 'apple' ? 'apple_sub' : 'google_sub';
+        $find = db()->prepare("SELECT id FROM users WHERE `$col` = ?");
+        $find->bind_param('s', $sub);
+        if (fetch_one($find) === null) {
+            $upd = db()->prepare("UPDATE users SET `$col` = ?, email = COALESCE(?, email),
+                                          display_name = COALESCE(?, display_name) WHERE id = ?");
+            $upd->bind_param('sssi', $sub, $email, $name, $guestId);
+            $upd->execute();
+            $upd->close();
+            $l = db()->prepare("UPDATE jdv_guests SET linked_at = NOW() WHERE user_id = ?");
+            $l->bind_param('i', $guestId);
+            $l->execute();
+            $l->close();
+            return ['token' => jdv_issue_token($guestId), 'user' => jdv_user_public($guestId), 'linked' => true];
+        }
+        $extra = ['guest_left' => ['points' => (int)jdv_profile($guestId)['points']]];
+    }
+    $userId = jdv_upsert_user($provider, $sub, $email, $name);
+    return ['token' => jdv_issue_token($userId), 'user' => jdv_user_public($userId)] + $extra;
+}
+
+// ---- guests --------------------------------------------------------------------
+
+const GUESTS_PER_IP_PER_DAY = 10;
+
+/** A guest not yet linked to Google / Apple. */
+function jdv_is_guest(int $userId): bool {
+    $stmt = db()->prepare("SELECT 1 FROM jdv_guests WHERE user_id = ? AND linked_at IS NULL");
+    $stmt->bind_param('i', $userId);
+    return fetch_one($stmt) !== null;
+}
+
+/**
+ * op authGuest {secret}: the guest account for this device secret, made on
+ * first use. Guests stay off the leaderboard, cannot ask for Fatimid access
+ * or buy support, and their votes weigh little (JDV_RULES['weight']['guest']).
+ */
+function jdv_guest_sign_in(string $secret, string $ip): array {
+    global $JADAVIL_API_KEY;
+    $hash = hash('sha256', $secret);
+    $stmt = db()->prepare("SELECT user_id, linked_at FROM jdv_guests WHERE secret_hash = ?");
+    $stmt->bind_param('s', $hash);
+    $row = fetch_one($stmt);
+    if ($row !== null) {
+        // Linked: that account now signs in with Google / Apple only.
+        if ($row['linked_at'] !== null) fail(409, 'guest_linked');
+        $id = (int)$row['user_id'];
+        return ['token' => jdv_issue_token($id), 'user' => jdv_user_public($id)];
+    }
+    $ipHash = hash_hmac('sha256', $ip, (string)$JADAVIL_API_KEY);
+    $c = db()->prepare("SELECT COUNT(*) AS n FROM jdv_guests WHERE ip_hash = ? AND created_at > NOW() - INTERVAL 1 DAY");
+    $c->bind_param('s', $ipHash);
+    if ((int)fetch_one($c)['n'] >= GUESTS_PER_IP_PER_DAY) fail(429, 'too_many_guests');
+    db()->begin_transaction();
+    try {
+        db()->query("INSERT INTO users (display_name) VALUES (NULL)");
+        $id = (int)db()->insert_id;
+        $g = db()->prepare("INSERT INTO jdv_guests (user_id, secret_hash, ip_hash) VALUES (?, ?, ?)");
+        $g->bind_param('iss', $id, $hash, $ipHash);
+        $g->execute();
+        $g->close();
+        $p = db()->prepare("INSERT INTO jdv_profiles (user_id, leaderboard_visible) VALUES (?, 0)");
+        $p->bind_param('i', $id);
+        $p->execute();
+        $p->close();
+        db()->commit();
+    } catch (Throwable $e) {
+        db()->rollback();
+        throw $e;
+    }
+    return ['token' => jdv_issue_token($id), 'user' => jdv_user_public($id)];
 }
 
 /** Alias / leaderboard visibility. An alias is plain text, 2-40 chars. */
@@ -268,6 +350,7 @@ function jdv_update_profile(int $userId, array $b): array {
     }
     if (array_key_exists('leaderboard_visible', $b)) {
         if (!is_bool($b['leaderboard_visible'])) fail(400, 'field:leaderboard_visible');
+        if ($b['leaderboard_visible'] && jdv_is_guest($userId)) fail(403, 'guest');
         $v = $b['leaderboard_visible'] ? 1 : 0;
         $stmt = db()->prepare("UPDATE jdv_profiles SET leaderboard_visible = ? WHERE user_id = ?");
         $stmt->bind_param('ii', $v, $userId);

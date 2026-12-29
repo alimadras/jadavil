@@ -29,6 +29,8 @@ jobs:
             run: flutter test --timeout 30s test/search_test.dart
           - name: sign-in
             run: flutter test --timeout 30s test/auth_test.dart
+          - name: guests
+            run: flutter test --timeout 30s test/guest_test.dart
           - name: engagements
             run: flutter test --timeout 30s test/engagement_test.dart
           - name: leaderboard

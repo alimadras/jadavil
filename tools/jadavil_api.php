@@ -33,6 +33,7 @@
 //   leaderboard       -> top readers per period / kind (+ the caller's rank)
 //   proposals         -> everyone's translations + other dates, with support
 //   vote / flag       -> agree with a proposal / report a comment (bearer)
+//   authGuest         -> guest account from a device secret; Google / Apple link it later
 //   search            -> words, person, place, source, year/month/day; in time order
 
 declare(strict_types=1);
@@ -212,7 +213,7 @@ try {
                   'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats',
                   'jdv_leaderboard_cache', 'jdv_event_rules', 'jdv_votes', 'jdv_flags', 'jdv_admin_log',
                   'jdv_submissions', 'jdv_support', 'jdv_access_requests', 'jdv_play_purchases',
-                  'jdv_support_refunds'] as $t) {
+                  'jdv_support_refunds', 'jdv_guests'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
@@ -268,7 +269,14 @@ try {
     case 'authGoogle': {
         $idToken = $body['idToken'] ?? '';
         if (!is_string($idToken) || $idToken === '' || strlen($idToken) > 4096) fail(400, 'field:idToken');
-        ok(jdv_sign_in('google', jdv_verify_google($idToken)));
+        // Signed in as a guest: Google links to that account (points kept).
+        ok(jdv_sign_in('google', jdv_verify_google($idToken), null, current_user_row()));
+    }
+
+    case 'authGuest': {
+        $secret = $body['secret'] ?? '';
+        if (!is_string($secret) || !preg_match('/^[A-Za-z0-9_-]{43,128}$/', $secret)) fail(400, 'field:secret');
+        ok(jdv_guest_sign_in($secret, (string)($_SERVER['REMOTE_ADDR'] ?? '')));
     }
 
     case 'authApple': {
@@ -276,7 +284,7 @@ try {
         if (!is_string($idToken) || $idToken === '' || strlen($idToken) > 4096) fail(400, 'field:idToken');
         $name = $body['name'] ?? null;
         if ($name !== null && (!is_string($name) || mb_strlen($name) > 128)) fail(400, 'field:name');
-        ok(jdv_sign_in('apple', jdv_verify_apple($idToken), $name));
+        ok(jdv_sign_in('apple', jdv_verify_apple($idToken), $name, current_user_row()));
     }
 
     case 'me': {
@@ -294,6 +302,7 @@ try {
 
     case 'requestFatimidAccess': {
         $u = require_user();
+        if (jdv_is_guest((int)$u['id'])) fail(403, 'guest');
         try {
             ok(['access' => jdv_access_request((int)$u['id'], $body), 'user' => jdv_user_public((int)$u['id'])]);
         } catch (AccessError $e) {
@@ -356,6 +365,8 @@ try {
 
     case 'supportPurchase': {
         $u = require_user();
+        // A guest account lives on one phone: money needs an account that can come back.
+        if (jdv_is_guest((int)$u['id'])) fail(403, 'guest');
         ok(jdv_support_purchase($u, $body) + ['user' => jdv_user_public((int)$u['id'])]);
     }
 

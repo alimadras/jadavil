@@ -19,6 +19,8 @@ class SignInPage extends StatefulWidget {
 class _SignInPageState extends State<SignInPage> {
   bool _busy = false;
 
+  bool get _guest => AuthService.instance.isGuest;
+
   bool get _showApple =>
       kIsWeb ||
       defaultTargetPlatform == TargetPlatform.iOS ||
@@ -27,10 +29,22 @@ class _SignInPageState extends State<SignInPage> {
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
+    final wasGuest = AuthService.instance.isGuest;
     try {
       await action();
       if (!mounted) return;
-      if (AuthService.instance.signedIn) Navigator.of(context).pop(true);
+      final auth = AuthService.instance;
+      if (wasGuest && !auth.isGuest && auth.signedIn) {
+        final left = auth.guestPointsLeft;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(left == null
+              ? 'Linked: your points are now on your account'
+              : 'Signed in to your existing account. The guest\'s $left points stay with the guest.'),
+        ));
+      }
+      if (auth.signedIn && !auth.isGuest || (!wasGuest && auth.isGuest)) {
+        Navigator.of(context).pop(true);
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -44,10 +58,11 @@ class _SignInPageState extends State<SignInPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Sign in')),
+      appBar: AppBar(title: Text(_guest ? 'Link an account' : 'Sign in')),
       body: LinenBackground(
         child: Center(
-          child: ConstrainedBox(
+          child: SingleChildScrollView(
+           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -66,12 +81,17 @@ class _SignInPageState extends State<SignInPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Sign in to earn points for marking relevance, verifying, '
-                    'translating and adding sources, and to appear on the '
-                    'leaderboard. Reading needs no account.',
+                  Text(
+                    _guest
+                        ? 'You are a guest on this phone. Link Google to keep your '
+                            '${AuthService.instance.user?.points ?? 0} points if you change '
+                            'phones, and to join the leaderboard.'
+                        : 'Sign in to earn points for marking relevance, verifying, '
+                            'translating and adding sources, and to appear on the '
+                            'leaderboard. Reading needs no account.',
+                    key: const ValueKey('sign_in_intro'),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppColors.primary, fontSize: 15),
+                    style: const TextStyle(color: AppColors.primary, fontSize: 15),
                   ),
                   const SizedBox(height: 32),
                   _AuthButton(
@@ -91,6 +111,25 @@ class _SignInPageState extends State<SignInPage> {
                           : () => _run(AuthService.instance.signInWithApple),
                     ),
                   ],
+                  if (!_guest) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      key: const ValueKey('sign_in_guest'),
+                      onPressed: _busy ? null : () => _run(AuthService.instance.signInAsGuest),
+                      icon: const Icon(Icons.person_outline),
+                      label: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Text('Continue as a guest', style: TextStyle(fontSize: 15)),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'A guest earns points on this phone only (lost if the app is '
+                      'removed) and is not on the leaderboard. Link Google any time to keep them.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12),
+                    ),
+                  ],
                   if (_busy) ...[
                     const SizedBox(height: 24),
                     const Center(child: CircularProgressIndicator()),
@@ -105,6 +144,7 @@ class _SignInPageState extends State<SignInPage> {
                 ],
               ),
             ),
+           ),
           ),
         ),
       ),

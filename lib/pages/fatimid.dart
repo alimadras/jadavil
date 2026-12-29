@@ -26,7 +26,7 @@ class FatimidPage extends StatelessWidget {
         return Scaffold(
           appBar: AppBar(title: const Text('Fatimid history')),
           body: LinenBackground(
-            child: auth.signedIn ? const FatimidAccessView() : const _SignInFirst(),
+            child: auth.signedIn && !auth.isGuest ? const FatimidAccessView() : _SignInFirst(guest: auth.isGuest),
           ),
         );
       },
@@ -58,7 +58,9 @@ class _SectionHome extends StatelessWidget {
 }
 
 class _SignInFirst extends StatelessWidget {
-  const _SignInFirst();
+  const _SignInFirst({this.guest = false});
+
+  final bool guest;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -68,7 +70,8 @@ class _SignInFirst extends StatelessWidget {
           const SizedBox(height: 16),
           FilledButton.icon(
             icon: const Icon(Icons.login),
-            label: const Text('Sign in to ask for access'),
+            key: const ValueKey('fatimid_sign_in'),
+            label: Text(guest ? 'Link Google to ask for access' : 'Sign in to ask for access'),
             onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SignInPage())),
           ),
         ],

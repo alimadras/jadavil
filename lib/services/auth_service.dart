@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -26,6 +27,7 @@ class AuthUser {
     this.rank,
     this.leaderboardVisible = true,
     this.fatimidAccess = 'none',
+    this.guest = false,
   });
 
   final int id;
@@ -48,12 +50,17 @@ class AuthUser {
   /// none | pending | approved | rejected (Phase 8).
   final String fatimidAccess;
 
+  /// A guest account on this phone (no Google / Apple yet): off the
+  /// leaderboard, no Fatimid request or support, light votes. Linking Google
+  /// keeps the points.
+  final bool guest;
+
   /// What the app shows for this user.
   String get publicName {
     for (final s in [alias, displayName, email?.split('@').first]) {
       if (s != null && s.trim().isNotEmpty) return s.trim();
     }
-    return 'Reader';
+    return guest ? 'Guest' : 'Reader';
   }
 
   factory AuthUser.fromJson(Map<String, Object?> j) => AuthUser(
@@ -68,6 +75,7 @@ class AuthUser {
         rank: (j['rank'] as num?)?.toInt(),
         leaderboardVisible: j['leaderboard_visible'] != false,
         fatimidAccess: j['fatimid_access'] as String? ?? 'none',
+        guest: j['guest'] == true,
       );
 
   Map<String, Object?> toJson() => {
@@ -82,6 +90,7 @@ class AuthUser {
         'rank': rank,
         'leaderboard_visible': leaderboardVisible,
         'fatimid_access': fatimidAccess,
+        'guest': guest,
       };
 }
 
@@ -107,12 +116,21 @@ class AuthService extends ChangeNotifier {
   static const _kTokenKey = 'auth_token_v1';
   static const _kUserKey = 'auth_user_v1';
 
+  /// The guest account's device secret (only its hash is on the server).
+  /// Kept across sign-out, so "Continue as a guest" returns the same guest.
+  static const _kGuestKey = 'guest_secret_v1';
+
   String? _token;
   AuthUser? _user;
 
   String? get token => _token;
   AuthUser? get user => _user;
   bool get signedIn => _token != null && _user != null;
+  bool get isGuest => _user?.guest == true;
+
+  /// Set by a Google / Apple sign-in from a guest account whose identity
+  /// already had an account: the guest's points stayed with the guest.
+  int? guestPointsLeft;
 
   /// Test hooks: stand-ins for the platform sign-in sheets. Each returns an
   /// ID token (null = the user cancelled).
@@ -172,6 +190,30 @@ class AuthService extends ChangeNotifier {
     }
     if (idToken == null) return;
     await _authWith({'op': 'authGoogle', 'idToken': idToken});
+  }
+
+  /// A guest account for this phone: no Google needed. The same secret
+  /// signs the same guest in again; uninstalling the app loses it.
+  Future<void> signInAsGuest() async {
+    final prefs = await SharedPreferences.getInstance();
+    var secret = prefs.getString(_kGuestKey);
+    if (secret == null) {
+      final r = Random.secure();
+      secret = base64Url
+          .encode(List<int>.generate(32, (_) => r.nextInt(256)))
+          .replaceAll('=', '');
+      await prefs.setString(_kGuestKey, secret);
+    }
+    try {
+      await _authWith({'op': 'authGuest', 'secret': secret});
+    } on ApiException catch (e) {
+      if (e.error == 'guest_linked') {
+        await prefs.remove(_kGuestKey);
+        throw StateError('This guest account was linked to Google or Apple: '
+            'sign in with that instead.');
+      }
+      rethrow;
+    }
   }
 
   Future<void> signInWithApple() async {
@@ -241,8 +283,10 @@ class AuthService extends ChangeNotifier {
     if (!SyncService.instance.isConfigured) {
       throw StateError('This build has no server key (JADAVIL_API_KEY).');
     }
-    // No stale token on an auth op.
-    final body = await SyncService.instance.call(payload, token: '');
+    // No stale token on an auth op, except a guest's: Google / Apple then
+    // link to the guest account, so its points carry over.
+    final linking = isGuest && payload['op'] != 'authGuest';
+    final body = await SyncService.instance.call(payload, token: linking ? null : '');
     final token = body['token'];
     if (token is! String || token.length != 64 || body['user'] is! Map) {
       throw StateError('Sign-in answer had no token');
@@ -250,6 +294,12 @@ class AuthService extends ChangeNotifier {
     _token = token;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kTokenKey, token);
+    if (linking) {
+      final prefs0 = await SharedPreferences.getInstance();
+      if (body['linked'] == true) await prefs0.remove(_kGuestKey);
+      final left = body['guest_left'];
+      guestPointsLeft = left is Map ? (left['points'] as num?)?.toInt() : null;
+    }
     await _setUser(body['user']);
     unawaited(EngagementService.instance.drain());
   }
