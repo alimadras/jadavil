@@ -12,6 +12,8 @@ import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/hijri_date_picker.dart';
 import 'package:jadavil/widgets/quick_engage.dart';
+import 'package:jadavil/widgets/top_cards.dart';
+import 'package:jadavil/widgets/year_scrubber.dart';
 
 /// "This day in history": the day's dual date, the Western/Hijri basis
 /// toggle, day stepping, a date picker (Gregorian or Hijri), category
@@ -120,8 +122,14 @@ class _TodayState extends State<Today> {
     return out;
   }
 
-  List<HistEvent> get _shown =>
-      _filter == null ? _events : _events.where((e) => e.category == _filter).toList();
+  /// The cards in view. The deck runs through time (observances first, then
+  /// oldest to newest) so the year scrubber under it can jump straight to a
+  /// year; the list keeps the server's order (selected, then relevance).
+  List<HistEvent> get _shown {
+    final l = _filter == null ? _events : _events.where((e) => e.category == _filter).toList();
+    if (_listView) return l;
+    return [...l]..sort(compareChronological);
+  }
 
   void _jumpToFirstUnmarked() {
     final shown = _shown;
@@ -344,6 +352,19 @@ class _TodayState extends State<Today> {
             child: _body(shown, marked),
           ),
         ),
+        if (!_listView && shown.length > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: YearScrubber(
+              key: const ValueKey('year_scrubber'),
+              events: shown,
+              marked: _marks.keys.toSet(),
+              index: _page.clamp(0, shown.length - 1),
+              onChanged: (i) {
+                if (_deck.hasClients) _deck.jumpToPage(i);
+              },
+            ),
+          ),
       ],
     );
   }
@@ -417,11 +438,16 @@ class _TodayState extends State<Today> {
                 ),
               ),
             ]),
-            if (_page == i && i + 1 < shown.length)
-              const Center(
-                child: Text('Swipe for the next card ›',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.onSurfaceMuted)),
-              ),
+            TopRelevantStrip(
+              events: topRelevant(shown, except: e.id),
+              marked: _marks.keys.toSet(),
+              onTap: (t) {
+                final j = shown.indexWhere((x) => x.id == t.id);
+                if (j >= 0 && _deck.hasClients) {
+                  _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+                }
+              },
+            ),
           ]),
         );
       },
