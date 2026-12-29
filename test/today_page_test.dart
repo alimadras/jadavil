@@ -79,8 +79,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await toList(tester);
-    expect(requests.single['op'], 'today');
-    expect(requests.single['basis'], 'western');
+    final day = requests.where((r) => r['op'] != 'latest').toList();
+    expect(day.single['op'], 'today');
+    expect(day.single['basis'], 'western');
     expect(requests.single['month'], DateTime.now().month);
     expect(find.textContaining('All · ${fixture.length}'), findsOneWidget);
     expect(find.text('Verified'), findsOneWidget);
