@@ -7,7 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import 'package:jadavil/services/engagement_service.dart';
+import 'package:jadavil/services/dbhelper.dart';
 import 'package:jadavil/services/sync_service.dart';
+import 'package:jadavil/services/timeline_service.dart';
 
 /// The signed-in user, as the server's `jdv_user_public()` returns it.
 /// Never carries provider subjects; points are server-awarded only.
@@ -255,18 +257,36 @@ class AuthService extends ChangeNotifier {
   Future<void> _setUser(Object? raw) async {
     if (raw is! Map) return;
     final user = AuthUser.fromJson(raw.cast<String, Object?>());
+    final had = fatimidApproved;
     _user = user;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kUserKey, jsonEncode(user.toJson()));
+    await _sectionsChanged(had);
     notifyListeners();
   }
 
+  /// Whether the reader may read the gated Fatimid section (the server
+  /// decides; this only drives the drawer and the local cache).
+  bool get fatimidApproved => _user?.fatimidAccess == 'approved';
+
+  /// Access granted: re-fetch days so their gated rows arrive. Access ended
+  /// (revoked, withdrawn, signed out): delete the cached gated rows too, as
+  /// the server stops sending them and would never tombstone them.
+  Future<void> _sectionsChanged(bool had) async {
+    final has = fatimidApproved;
+    if (had == has) return;
+    await DBHelper.instance.resetSections(purge: has ? null : 'fatimid');
+    TimelineService.instance.clear();
+  }
+
   Future<void> _clear() async {
+    final had = fatimidApproved;
     _token = null;
     _user = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kTokenKey);
     await prefs.remove(_kUserKey);
+    await _sectionsChanged(had);
     notifyListeners();
   }
 

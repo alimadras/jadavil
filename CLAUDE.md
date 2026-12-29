@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline ✅ · 6 support + submit + leaderboard ✅ · 7 document parser ✅ · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline ✅ · 6 support + submit + leaderboard ✅ · 7 document parser ✅ · 8 gated Fatimid section ✅ · 9 real billing.
 
 ## Toolchain
 
@@ -16,7 +16,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart test/timeline_lod_test.dart test/timeline_page_test.dart test/support_submit_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart test/timeline_lod_test.dart test/timeline_page_test.dart test/support_submit_test.dart test/fatimid_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
@@ -59,6 +59,11 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Submit an event** (drawer, signed in): kind, title, what happened, a day/month/year in the Western **or Hijri** calendar (BCE/BH, approximate), place + country, people (comma-separated), one source. Online only, not queued; the form keeps one `client_id` (`lib/services/ids.dart`) until it succeeds, so a retry is never a duplicate. *Your submissions* lists waiting / published (tap opens the event) / not accepted with the editor's note. Points: `kSubmitPoints` 10 on submit, `kSubmitApprovalBonus` 25 when published (mirror of the server's `POINT_RULES['submit']`).
 - **Support Jadavil** (drawer, anyone; buying needs sign-in): tiers come from `supportInfo`. Payment goes through `SupportService.provider` (`PurchaseProvider`): `MockPurchaseProvider` until Play Billing (Phase 9). A purchase whose confirmation was lost is retried with **the same order id**, so the server pays it once. With the server's mode `off`, the page says *Support opens soon* and the buttons are disabled; `mock` shows a test-mode banner.
 - The leaderboard's **Supporters** tab sums `support` points.
+
+### Fatimid history (`lib/pages/fatimid.dart`, `lib/services/fatimid_service.dart`)
+- Drawer entry **Fatimid history** for everyone (lock icon until approved). Signed out: sign in first. Signed in: the request form (ITS ID, 8 digits; *I am a Jamea alumnus* → TR number; optional note) or the request's state: waiting (check again, correct details, withdraw), rejected / revoked with the editor's reason and the form again, or *Requests open soon* while the server has no access key. Approved: tabs **This day** (`Today(section: 'fatimid')`, a filter on the day's cache) and **Timeline** (`Timeline(section: 'fatimid')`, `TimelineFilter.section` → `sections` in `range`).
+- **The ITS ID and TR number live only in the form's text fields**: sent once by `FatimidService.request`, never saved (no prefs, no DB), fields cleared after sending, keyboard learning off. The server never sends them back.
+- `AuthService.fatimidApproved` follows the user row (`fatimid_access`). When it flips, `_sectionsChanged` calls `DBHelper.resetSections` (access ended, incl. sign-out: delete cached `section = 'fatimid'` rows, which the server would never tombstone; either way forget `day_fetches` so days are fetched again) and `TimelineService.clear()`.
 
 ### My contributions (`lib/pages/my_contributions.dart`)
 - Drawer entry for signed-in readers. Online and paged (`myContributions`, 50 a page, keyset on id). It first drains the outbox, so the history includes queued actions; a "N waiting to send" card with **Send now** shows while anything is queued.
@@ -210,7 +215,9 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - `event {id}` returns the event, or 404.
   - `refresh {cursor, limit ≤ 1000}` returns `{events, removed[], cursor, more}`. It uses keyset pagination on `(updated_at, id)` with an opaque cursor (`''` means a full pull). Removed events come back as tombstones. It lags "now" by `$JADAVIL_REFRESH_LAG` seconds (default 30), so a row from a slow transaction can't slip behind a client's cursor.
   - Status `removed` is hidden everywhere except as a tombstone.
-- **Gating.** `jdv_allowed_sections($user)` is applied in SQL in every read op. It returns `['general']` until Phase 8 adds approved `fatimid` access.
+- **Gating** (`_jadavil_access.php`, migration 9 `jdv_access_requests`). `jdv_allowed_sections($user)` is applied in SQL in every read op and in every engagement/discussion/proposal lookup: `['general']`, plus `'fatimid'` only when `jdv_profiles.fatimid_access = 'approved'` (admins get no automatic access). `today` and `range` take `sections` to narrow (never widen) it; asking only for a gated section gives no rows.
+- **Access requests.** `fatimidAccess` → `{access: {status: none|pending|approved|rejected|revoked, alumnus, submitted_at, reviewed_at, note, can_request}}`; `requestFatimidAccess {its_id (8 digits, string), alumnus (bool), tr_no (alumni), note?}` (400 `field:*`, 409 `already_approved`, 503 `access_closed` without a key) replaces a pending/rejected/revoked request; `withdrawFatimidAccess`. All bearer; the last two also return the user row. `jdv_profiles.fatimid_access` mirrors the request's status.
+- **The numbers**: AES-256-GCM with `$JADAVIL_ACCESS_KEY` (64 hex; separate sub-keys for encryption and lookup), associated data `jdv:<user>:<field>` so a ciphertext can't be moved to another reader; `its_hash` is a keyed HMAC to spot one ITS ID on two accounts. **No op returns them, errors name only the field, the admin log names only the reader.** Rejecting, revoking or withdrawing wipes them. Only `admin/jadavil_access.php` decrypts them (folded behind *show*): approve / reject (pending) and revoke (approved), with a reason the reader sees. `adminCheck` reports `access_key`. Generate the key once with `bundle.py --access-key` (it refuses to overwrite one); losing it makes stored requests unreadable.
 - **Deploying** (`tools/deploy/README.md`).
   - The repo can't reach msbhorizons. `tools/deploy/bundle.py` builds a server-shaped zip with a `DEPLOY.txt`; with `--new-keys` it also writes the `db_config` block and `keys.env` (mode 600, kept outside the repo; currently in `~/jadavil-deploy/`).
   - After deploying, `adminCheck` must return ok with every table `true`. An `unauthorized` answer means no token arrived in either header.
@@ -245,6 +252,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/services/reading_service.dart`: reading language.
 - `tools/admin/_jadavil_leaderboard.php`: leaderboard op and cache. `lib/pages/leaderboard.dart`: the page.
 - `lib/pages/my_contributions.dart`: the reader's history page.
+- `lib/pages/fatimid.dart`, `lib/services/fatimid_service.dart`, `tools/admin/_jadavil_access.php`, `tools/admin/jadavil_access.php`: the gated Fatimid section.
 - `lib/pages/submit_event.dart`, `lib/services/submission_service.dart`, `tools/admin/_jadavil_submit.php`: event submissions.
 - `lib/pages/support.dart`, `lib/services/support_service.dart`, `tools/admin/_jadavil_support.php`: support purchases.
 - `lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`: engagements in the app.

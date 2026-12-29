@@ -42,3 +42,10 @@ $JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];
 // purchases that move no money but award real points; use only while
 // testing, never on a public build.
 // $JADAVIL_SUPPORT_MODE = 'mock';
+
+// Fatimid section: key that encrypts ITS IDs and Jamea TR numbers in
+// jdv_access_requests (64 hex = 32 bytes). Generate once:
+//   php -r 'echo bin2hex(random_bytes(32)), "\n";'
+// Keep a copy somewhere safe: without it the stored numbers cannot be read.
+// Never change it while requests are waiting. Requests are refused until it is set.
+$JADAVIL_ACCESS_KEY = '';

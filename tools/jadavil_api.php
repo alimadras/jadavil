@@ -166,6 +166,7 @@ if (!is_array($body)) fail(400, 'json');
 $op = is_string($body['op'] ?? null) ? $body['op'] : '';
 
 require_once __DIR__ . '/admin/_jadavil_candidates.php';
+require_once __DIR__ . '/admin/_jadavil_access.php';
 require_once __DIR__ . '/admin/_jadavil_events.php';
 require_once __DIR__ . '/admin/_jadavil_auth.php';
 require_once __DIR__ . '/admin/_jadavil_engage.php';
@@ -206,13 +207,15 @@ try {
         $tables = [];
         foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people',
                   'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats',
-                  'jdv_leaderboard_cache', 'jdv_event_rules', 'jdv_votes', 'jdv_flags'] as $t) {
+                  'jdv_leaderboard_cache', 'jdv_event_rules', 'jdv_votes', 'jdv_flags', 'jdv_admin_log',
+                  'jdv_submissions', 'jdv_support', 'jdv_access_requests'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
             $tables[$t] = (int)fetch_one($stmt)['n'] === 1;
         }
-        ok(['by' => $admin['by'], 'tables' => $tables, 'php' => PHP_VERSION]);
+        ok(['by' => $admin['by'], 'tables' => $tables, 'php' => PHP_VERSION,
+            'access_key' => jdv_access_key() !== null && function_exists('openssl_encrypt')]);
     }
 
     case 'submitCandidates': {
@@ -274,6 +277,30 @@ try {
     case 'me': {
         $u = require_user();
         ok(['user' => jdv_user_public((int)$u['id'])]);
+    }
+
+    // ---- gated Fatimid section (bearer). The ITS ID / TR number go in and
+    // never come back out: no op returns them, and errors name the field only.
+
+    case 'fatimidAccess': {
+        $u = require_user();
+        ok(['access' => jdv_access_status((int)$u['id'])]);
+    }
+
+    case 'requestFatimidAccess': {
+        $u = require_user();
+        try {
+            ok(['access' => jdv_access_request((int)$u['id'], $body), 'user' => jdv_user_public((int)$u['id'])]);
+        } catch (AccessError $e) {
+            $m = $e->getMessage();
+            fail($m === 'server_config' ? 503 : ($m === 'already_approved' ? 409 : 400),
+                 $m === 'server_config' ? 'access_closed' : $m);
+        }
+    }
+
+    case 'withdrawFatimidAccess': {
+        $u = require_user();
+        ok(['access' => jdv_access_withdraw((int)$u['id']), 'user' => jdv_user_public((int)$u['id'])]);
     }
 
     case 'updateProfile': {
@@ -388,6 +415,7 @@ try {
             'categories' => in_enum_list($body, 'categories', CANDIDATE_CATEGORIES),
             'limit' => in_int($body, 'limit', 1, TODAY_LIMIT_MAX, 200),
             'offset' => in_int($body, 'offset', 0, 1000000, 0),
+            'sections' => in_enum_list($body, 'sections', ['general', 'fatimid']),
         ], current_user_row()));
     }
 
@@ -407,6 +435,7 @@ try {
             'categories' => in_enum_list($body, 'categories', TIMELINE_CATEGORIES),
             'regions' => in_string_list($body, 'regions', 64),
             'countries' => in_string_list($body, 'countries', 128),
+            'sections' => in_enum_list($body, 'sections', ['general', 'fatimid']),
         ], current_user_row()));
     }
 

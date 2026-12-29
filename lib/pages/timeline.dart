@@ -18,7 +18,10 @@ import 'package:jadavil/timeline/timeline_lod.dart';
 /// relevant event; zooming in reveals the smaller stories. Filter by kind
 /// and place, or split into one lane per region to compare them.
 class Timeline extends StatefulWidget {
-  const Timeline({super.key, this.initialStart, this.initialEnd});
+  const Timeline({super.key, this.initialStart, this.initialEnd, this.section});
+
+  /// Show one section only (the Fatimid history page).
+  final String? section;
 
   /// The first view, as JDNs (tests); by default 3000 BCE to today.
   final double? initialStart, initialEnd;
@@ -38,7 +41,7 @@ class _TimelineState extends State<Timeline> {
   late double _start = widget.initialStart ?? _defaultStart;
   late double _end = widget.initialEnd ?? _today + 365 * 10;
   AxisCalendar _cal = AxisCalendar.western;
-  TimelineFilter _filter = const TimelineFilter();
+  late TimelineFilter _filter = TimelineFilter(section: widget.section);
   bool _lanes = false;
   double _width = 360;
   Timer? _debounce;
@@ -137,14 +140,14 @@ class _TimelineState extends State<Timeline> {
     );
     if (r == null || !mounted) return;
     setState(() {
-      _filter = r.filter;
+      _filter = r.filter.inSection(widget.section);
       _lanes = r.lanes;
     });
     _fetchSoon(immediate: true);
   }
 
   void _setFilter(TimelineFilter f) {
-    setState(() => _filter = f);
+    setState(() => _filter = f.inSection(widget.section));
     _fetchSoon(immediate: true);
   }
 

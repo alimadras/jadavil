@@ -423,6 +423,36 @@ CREATE TABLE IF NOT EXISTS jdv_support (
   KEY idx_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 9: gated Fatimid history section (Phase 8).
+--
+-- One access request per reader. The ITS ID and Jamea TR number are stored
+-- only here, encrypted (AES-256-GCM, key $JADAVIL_ACCESS_KEY in db_config.php,
+-- bound to the user and the field); its_hash is a keyed HMAC so an editor can
+-- see one ITS ID used by two accounts without decrypting. A rejected,
+-- revoked or withdrawn request has its numbers wiped. No API op ever returns
+-- them; only horizons/admin/jadavil_access.php decrypts them.
+-- jdv_profiles.fatimid_access mirrors status (none when there is no row).
+CREATE TABLE IF NOT EXISTS jdv_access_requests (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id       INT UNSIGNED NOT NULL,
+  status        VARCHAR(12)  NOT NULL DEFAULT 'pending',  -- pending | approved | rejected | revoked | withdrawn
+  its_enc       VARCHAR(255) NULL,
+  its_hash      CHAR(64)     NULL,
+  alumnus       TINYINT      NOT NULL DEFAULT 0,
+  tr_enc        VARCHAR(255) NULL,
+  note          VARCHAR(500) NULL,       -- the reader's note to the editor
+  admin_note    VARCHAR(500) NULL,       -- the editor's reason, shown to the reader
+  reviewed_by   VARCHAR(128) NULL,
+  reviewed_at   DATETIME     NULL,
+  submitted_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_user (user_id),
+  KEY idx_status (status, submitted_at),
+  KEY idx_its (its_hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;

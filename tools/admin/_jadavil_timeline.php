@@ -25,6 +25,7 @@ function timeline_item(array $r): array {
         'relevance' => round((float)$r['relevance_score'], 3),
         'selected' => (int)$r['selected'] === 1,
         'status' => $r['status'],
+        'section' => $r['section'],
         'place' => $r['place_name'] === null ? null : [
             'name' => $r['place_name'], 'country' => $r['country'], 'region' => $r['region'],
         ],
@@ -37,7 +38,7 @@ function timeline_item(array $r): array {
  * and a region plus a country match either.
  */
 function timeline_range(array $q, ?array $user): array {
-    $sections = jdv_allowed_sections($user);
+    $sections = jdv_sections_for($user, $q['sections'] ?? []);
     $where = ["e.jdn BETWEEN ? AND ?", "e.recurring = 0",
               "e.status IN (" . jdv_placeholders(count(EVENT_STATUSES_VISIBLE)) . ")",
               "e.section IN (" . jdv_placeholders(count($sections)) . ")"];
@@ -63,7 +64,7 @@ function timeline_range(array $q, ?array $user): array {
 
     $stmt = db()->prepare(
         "SELECT e.id, e.category, e.title, e.jdn, e.date_display_year, e.date_precision, e.relevance_score,
-                e.selected, e.status, p.name AS place_name, p.country, p.region
+                e.selected, e.status, e.section, p.name AS place_name, p.country, p.region
            FROM jdv_events e LEFT JOIN jdv_places p ON p.id = e.place_id
           WHERE $w
           ORDER BY e.relevance_score DESC, e.selected DESC, e.id LIMIT ?");

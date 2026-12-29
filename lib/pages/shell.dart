@@ -4,6 +4,7 @@ import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/calendar/hijri.dart';
 import 'package:jadavil/pages/about.dart';
 import 'package:jadavil/pages/account.dart';
+import 'package:jadavil/pages/fatimid.dart';
 import 'package:jadavil/pages/sign_in.dart';
 import 'package:jadavil/pages/submit_event.dart';
 import 'package:jadavil/pages/support.dart';
@@ -84,6 +85,16 @@ class _ShellState extends State<Shell> {
                 label: 'Timeline',
                 selected: _index == 1,
                 onTap: () => _go(1),
+              ),
+              ListenableBuilder(
+                listenable: AuthService.instance,
+                builder: (context, _) => _NavTile(
+                  key: const ValueKey('nav_fatimid'),
+                  icon: AuthService.instance.fatimidApproved ? Icons.menu_book_outlined : Icons.lock_outline,
+                  label: 'Fatimid history',
+                  selected: false,
+                  onTap: () => _openPage(const FatimidPage()),
+                ),
               ),
               _NavTile(
                 icon: Icons.emoji_events_outlined,
@@ -294,6 +305,7 @@ class _DrawerHeader extends StatelessWidget {
 
 class _NavTile extends StatelessWidget {
   const _NavTile({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,

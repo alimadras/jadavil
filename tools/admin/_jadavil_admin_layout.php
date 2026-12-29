@@ -33,6 +33,7 @@ function jdv_admin_head(string $title, string $active): void {
         'jadavil_reports.php' => ['Reports', 'reports', $counts['reports']],
         'jadavil_events.php' => ['Events', 'events', $counts['disputed']],
         'jadavil_readers.php' => ['Readers', 'readers', null],
+        'jadavil_access.php' => ['Fatimid access', 'access', $counts['access_pending']],
     ];
     ?>
 <!doctype html>

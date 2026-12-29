@@ -15,6 +15,7 @@ class TimelineItem {
     this.placeName,
     this.country,
     this.region,
+    this.section = 'general',
   });
 
   final int id;
@@ -29,6 +30,7 @@ class TimelineItem {
   final String? placeName;
   final String? country;
   final String? region;
+  final String section;
 
   factory TimelineItem.fromJson(Map<String, dynamic> j) {
     final p = j['place'] as Map?;
@@ -45,6 +47,7 @@ class TimelineItem {
       placeName: p?['name'] as String?,
       country: p?['country'] as String?,
       region: p?['region'] as String?,
+      section: j['section'] as String? ?? 'general',
     );
   }
 
@@ -65,6 +68,7 @@ class TimelineItem {
       placeName: e.place?.name,
       country: e.place?.country,
       region: e.place?.region,
+      section: e.section,
     );
   }
 }
