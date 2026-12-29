@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline ✅ · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline ✅ · 6 support + submit + leaderboard ✅ · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -16,7 +16,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart test/timeline_lod_test.dart test/timeline_page_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart test/timeline_lod_test.dart test/timeline_page_test.dart test/support_submit_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
@@ -54,6 +54,11 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Axis** (`time_axis.dart`, pure): days when a fortnight fits, else months, else years at 1/2/5/10/… steps, ticks ≥ 80 px apart. Years tick on round *historical* numbers (no year zero: "500 BCE" is astronomical −499; Hijri "N BH").
 - **Filters**: kinds (events, births, deaths; observances have no year and never appear), regions (continents) and countries from `placeFacets`, ORed. **Lanes**: with 2+ regions and *compare side by side* on, one lane per region (≤ 4, name order), each fetched and laid out on its own. Each filter combination is its own tile cache (`TimelineFilter.key`).
 - Tapping a label (or near a dot) loads the full event (`SyncService.loadEvent`) and opens `EventDetailPage`.
+
+### Submit an event and Support (`lib/pages/submit_event.dart`, `lib/pages/support.dart`)
+- **Submit an event** (drawer, signed in): kind, title, what happened, a day/month/year in the Western **or Hijri** calendar (BCE/BH, approximate), place + country, people (comma-separated), one source. Online only, not queued; the form keeps one `client_id` (`lib/services/ids.dart`) until it succeeds, so a retry is never a duplicate. *Your submissions* lists waiting / published (tap opens the event) / not accepted with the editor's note. Points: `kSubmitPoints` 10 on submit, `kSubmitApprovalBonus` 25 when published (mirror of the server's `POINT_RULES['submit']`).
+- **Support Jadavil** (drawer, anyone; buying needs sign-in): tiers come from `supportInfo`. Payment goes through `SupportService.provider` (`PurchaseProvider`): `MockPurchaseProvider` until Play Billing (Phase 9). A purchase whose confirmation was lost is retried with **the same order id**, so the server pays it once. With the server's mode `off`, the page says *Support opens soon* and the buttons are disabled; `mock` shows a test-mode banner.
+- The leaderboard's **Supporters** tab sums `support` points.
 
 ### My contributions (`lib/pages/my_contributions.dart`)
 - Drawer entry for signed-in readers. Online and paged (`myContributions`, 50 a page, keyset on id). It first drains the outbox, so the history includes queued actions; a "N waiting to send" card with **Send now** shows while anything is queued.
@@ -172,6 +177,10 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - Removing an event via override makes it a tombstone; clearing the override (or setting another status) brings it back, and the rules decide again.
 - **Timeline ops** (`_jadavil_timeline.php`, key only): `range {start_jdn, end_jdn, limit ≤ 300, categories?, regions?, countries?}` returns `{items: [{id, category, title, jdn, year, precision, relevance, selected, status, place{name, country, region}}], more}`, dated non-recurring events only, `ORDER BY relevance_score DESC, selected DESC, id`. `placeFacets` returns `{regions: [{name, count, countries: [{name, count}]}]}` (no region = "Elsewhere").
 - **Relevance** = `relevance_baseline` (the seed's 0..1) + readers: `(avg mark − 3) / 2 × max_shift × min(votes, full_votes) / full_votes` + `per_witness` per witness up to `max_witness` (`JDV_RULES['relevance']`: 0.5, 10, 0.02, 0.2). Recomputed with the event stats on every engagement.
+- **Submissions** (`_jadavil_submit.php`, migration 8 `jdv_submissions`): `submitEvent {client_id, category: event|birth|death, title, summary, date {calendar: western|hijri, year (astronomical), month, day, precision: day|approximate}, place {name, country?, area?}, people[], sources[{title, url?}] (1–5)}` (bearer) validates the date in its own calendar (`date_invalid`, `date_future`), stores Western + JDN + Hijri like every row, and upserts a seed candidate with origin **`reader`** and `external_id` `reader:<user>:<client_id>`. Idempotent on (user, client_id). 10 points (kind `submit`, cap 50/day). `mySubmissions` returns `{items: [{id, title, year, month, day, place, state: waiting|published|rejected|removed, event_id, note}]}`.
+  - In the admin seed queue (filter *Readers' submissions*), publishing pays the author 25 once (`paid_approved` flag, reason `approved`, outside the cap); the reject reason box is stored as the note the author sees.
+  - Ledger rows not tied to an engagement go through `jdv_ledger_add` (engagement_id NULL); once-only comes from a flag flipped atomically first (`jdv_submissions.paid_*`, `jdv_support.order_id`).
+- **Support** (`_jadavil_support.php`, `jdv_support`): `SUPPORT_TIERS` Ink $1 → 100, Quill $5 → 600, Manuscript $20 → 2500. `supportInfo` (key) returns `{mode, tiers, mine}`; `supportPurchase {tier, provider, order_id}` (bearer) is refused with `support_off` unless **`$JADAVIL_SUPPORT_MODE`** is `'mock'` (default `'off'`; mock awards real points without money, so never leave it on for a public build). The provider must equal the mode. One payment per (provider, order_id); another reader's order is `409 order_used`.
 - **`myContributions {kind?, limit ≤ 100, before_id?}`** (bearer): the caller's engagements newest first, each with `event {id, title, year, category, available}` and its `points`, plus `totals` per kind `{count, points, today, cap}` and the user row. An event the caller can no longer see (removed, gated) keeps the row with `title: null, available: false`, so gated text never leaks through the history.
 - **`leaderboard {period: week|month|all, kind, limit ≤ 100}`** (`_jadavil_leaderboard.php`): sums `jdv_points_ledger` from the period start (weeks start Monday 00:00 UTC; all-time + all kinds reads `jdv_profiles.points`), skipping hidden readers and zero totals. Rows `{rank, name, points, total, me?}` never carry user ids. The top list is cached in `jdv_leaderboard_cache` (migration 5) for `$JADAVIL_LEADERBOARD_TTL` seconds (default 600; a new week/month starts a fresh window). `me {rank, points, visible, in_top}` is always computed live.
 - **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
@@ -228,6 +237,8 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/services/reading_service.dart`: reading language.
 - `tools/admin/_jadavil_leaderboard.php`: leaderboard op and cache. `lib/pages/leaderboard.dart`: the page.
 - `lib/pages/my_contributions.dart`: the reader's history page.
+- `lib/pages/submit_event.dart`, `lib/services/submission_service.dart`, `tools/admin/_jadavil_submit.php`: event submissions.
+- `lib/pages/support.dart`, `lib/services/support_service.dart`, `tools/admin/_jadavil_support.php`: support purchases.
 - `lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`: engagements in the app.
 - `docs/oauth_setup.md`: Google Cloud / Apple setup for sign-in.
 - `test/fixtures/today_12-26.json`: a real `today` answer from the PHP API (used by the model + Today tests).
