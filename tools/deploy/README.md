@@ -15,8 +15,8 @@ config paste, done by hand.
    `horizons/admin/db_config.php`.
 4. `adminCheck` (step 4 of DEPLOY.txt, or `python3 -I tools/wiki_seed/promote.py --check`
    with the two env vars) must answer `ok` with every table `true`.
-   `unauthorized` with the right token means the web server drops the
-   `Authorization` header: add `CGIPassAuth On` to `horizons/.htaccess`.
+   msbhorizons strips the `Authorization` header, so the tools also send the
+   token as `X-Auth-Token`, which the API accepts.
 5. Actions → **Wikipedia seed** with `01-01`..`12-31`, `wikidata`, `upload`
    and `promote` ticked. It checks the server first, re-maps from the cached
    responses, uploads about 148k candidates in batches of 200, then

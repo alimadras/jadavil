@@ -46,6 +46,7 @@ def upload(rows: list[dict], fetcher: Fetcher | None = None, *, batch_size: int 
             "Content-Type": "application/json",
             "X-Api-Key": key,
             "Authorization": f"Bearer {token}",
+            "X-Auth-Token": token,  # hosts that strip Authorization
         })
         if not res.get("ok"):
             raise SystemExit(f"server rejected batch {i // batch_size}: {res}")

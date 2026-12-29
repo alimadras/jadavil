@@ -155,12 +155,15 @@ class ApiTest(unittest.TestCase):
             raise RuntimeError((p.stdout + p.stderr).strip()[:500])
         return json.loads(p.stdout or "[]")
 
-    def call(self, body, *, key=API_KEY, token=SEED_TOKEN, method="POST", raw=None):
+    def call(self, body, *, key=API_KEY, token=SEED_TOKEN, method="POST", raw=None,
+             token_header="authorization"):
         headers = {"Content-Type": "application/json"}
         if key is not None:
             headers["X-Api-Key"] = key
-        if token is not None:
+        if token is not None and token_header == "authorization":
             headers["Authorization"] = f"Bearer {token}"
+        elif token is not None:
+            headers["X-Auth-Token"] = token
         data = raw if raw is not None else json.dumps(body).encode()
         req = urllib.request.Request(self.url, data=data if method == "POST" else None,
                                      headers=headers, method=method)
@@ -210,6 +213,13 @@ class ApiTest(unittest.TestCase):
             cfg.write_text(text)
         self.assertEqual((status, body["error"], body["missing"]), (500, "server_config", "JADAVIL_API_KEY"))
         self.assertEqual(self.call({"op": "ping"})[0], 200)
+
+    def test_01c_token_in_x_auth_token(self):
+        # Hosts that strip Authorization: the same token in X-Auth-Token works.
+        status, body = self.call({"op": "adminCheck"}, token_header="x-auth-token")
+        self.assertEqual((status, body.get("by")), (200, "seed-token"))
+        self.assertEqual(self.call({"op": "adminCheck"}, token=PLAIN_TOKEN,
+                                   token_header="x-auth-token")[0], 403)
 
     def test_01b_admin_check(self):
         status, body = self.call({"op": "adminCheck"})
