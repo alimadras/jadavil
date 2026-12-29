@@ -163,11 +163,15 @@ void main() {
     expect(requests.last.body, {'op': 'updateProfile', 'alias': 'Kaatib of Surat'});
     expect(find.text('Kaatib of Surat'), findsWidgets);
 
+    await tester.ensureVisible(find.byType(Switch));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(requests.last.body['leaderboard_visible'], isFalse);
     expect(find.text('Hidden'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Sign out'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(requests.any((r) => r.body['op'] == 'signOut'), isTrue);
