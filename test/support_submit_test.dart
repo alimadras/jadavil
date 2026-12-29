@@ -16,11 +16,9 @@ import 'package:jadavil/services/support_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 
-class _CancelProvider implements PurchaseProvider {
+class _CancelProvider extends MockPurchaseProvider {
   @override
-  String get id => 'mock';
-  @override
-  Future<String?> buy(String tier) async => null;
+  Future<Receipt?> buy(String tier, {String? accountTag}) async => null;
 }
 
 void main() {
@@ -140,7 +138,7 @@ void main() {
     expect(tester.widget<FilledButton>(find.byKey(const ValueKey('buy_support_1'))).onPressed, isNull);
 
     mode = 'mock';
-    SupportService.instance.provider = _CancelProvider();
+    SupportService.instance.providers['mock'] = _CancelProvider();
     await pumpPage(tester, const SupportPage());
     await tester.pumpWidget(Container());
     await pumpPage(tester, const SupportPage());

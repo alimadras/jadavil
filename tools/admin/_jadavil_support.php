@@ -3,7 +3,8 @@
 //
 // $JADAVIL_SUPPORT_MODE in db_config.php: 'off' (default: no purchases),
 // 'mock' (test purchases: no money moves, points are real; for testing
-// only), later 'play' (Google Play receipts verified on the server).
+// only), 'play' (Google Play purchase tokens verified on the server, see
+// _jadavil_play.php; falls back to 'off' until the service account is set).
 // Points per tier are SUPPORT_TIERS; the app mirrors them only for display.
 
 declare(strict_types=1);
@@ -17,7 +18,8 @@ const SUPPORT_TIERS = [
 function jdv_support_mode(): string {
     global $JADAVIL_SUPPORT_MODE;
     $m = isset($JADAVIL_SUPPORT_MODE) && is_string($JADAVIL_SUPPORT_MODE) ? $JADAVIL_SUPPORT_MODE : 'off';
-    return in_array($m, ['off', 'mock'], true) ? $m : 'off';
+    if ($m === 'play') return jdv_play_ready() ? 'play' : 'off';
+    return $m === 'mock' ? 'mock' : 'off';
 }
 
 /** op supportInfo: mode, tiers, and (signed in) the caller's support total. */
@@ -34,10 +36,19 @@ function jdv_support_info(?array $user): array {
         $r = fetch_one($s);
         $mine = ['count' => (int)$r['n'], 'points' => (int)$r['p']];
     }
-    return ['mode' => jdv_support_mode(), 'tiers' => $tiers, 'mine' => $mine];
+    $out = ['mode' => jdv_support_mode(), 'tiers' => $tiers, 'mine' => $mine];
+    // The app sets this as the Play purchase's obfuscated account id, so the
+    // server can tell the purchase is this reader's.
+    if ($user !== null) $out['account_tag'] = jdv_play_account_tag((int)$user['id']);
+    return $out;
 }
 
-/** op supportPurchase {tier, provider, order_id}. Idempotent on the order. */
+/**
+ * op supportPurchase {tier, provider, order_id} (mock) or {tier, provider:
+ * 'play', purchase_token}. Idempotent on the order / token. Play errors
+ * carry `final`: true means the app should finish the purchase and stop
+ * retrying it.
+ */
 function jdv_support_purchase(array $user, array $b): array {
     $mode = jdv_support_mode();
     if ($mode === 'off') fail(403, 'support_off');
@@ -45,6 +56,7 @@ function jdv_support_purchase(array $user, array $b): array {
     if (!is_string($tier) || !isset(SUPPORT_TIERS[$tier])) fail(400, 'field:tier');
     $provider = $b['provider'] ?? null;
     if ($provider !== $mode) fail(400, 'field:provider');
+    if ($mode === 'play') return jdv_play_purchase($user, $tier, $b);
     $order = $b['order_id'] ?? null;
     if (!is_string($order) || !preg_match('/^[A-Za-z0-9._:-]{8,128}$/', $order)) fail(400, 'field:order_id');
 

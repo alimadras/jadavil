@@ -175,6 +175,7 @@ require_once __DIR__ . '/admin/_jadavil_rules.php';
 require_once __DIR__ . '/admin/_jadavil_timeline.php';
 require_once __DIR__ . '/admin/_jadavil_submit.php';
 require_once __DIR__ . '/admin/_jadavil_support.php';
+require_once __DIR__ . '/admin/_jadavil_play.php';
 
 /** Signed-in user row or 401. */
 /** A list of short strings (at most 20), e.g. place names to filter on. */
@@ -208,14 +209,16 @@ try {
         foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people',
                   'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats',
                   'jdv_leaderboard_cache', 'jdv_event_rules', 'jdv_votes', 'jdv_flags', 'jdv_admin_log',
-                  'jdv_submissions', 'jdv_support', 'jdv_access_requests'] as $t) {
+                  'jdv_submissions', 'jdv_support', 'jdv_access_requests', 'jdv_play_purchases',
+                  'jdv_support_refunds'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
             $tables[$t] = (int)fetch_one($stmt)['n'] === 1;
         }
         ok(['by' => $admin['by'], 'tables' => $tables, 'php' => PHP_VERSION,
-            'access_key' => jdv_access_key() !== null && function_exists('openssl_encrypt')]);
+            'access_key' => jdv_access_key() !== null && function_exists('openssl_encrypt'),
+            'support_mode' => jdv_support_mode(), 'play_ready' => jdv_play_ready()]);
     }
 
     case 'submitCandidates': {
@@ -352,6 +355,18 @@ try {
     case 'supportPurchase': {
         $u = require_user();
         ok(jdv_support_purchase($u, $body) + ['user' => jdv_user_public((int)$u['id'])]);
+    }
+
+    case 'playRefunds': {
+        // Daily: take back points of refunded Play purchases (admin; the
+        // Play refunds workflow calls it).
+        $admin = require_admin();
+        if (!jdv_play_ready()) fail(503, 'play_config');
+        try {
+            ok(jdv_play_refunds($admin['by'], in_int($body, 'days', 1, 60, 30)));
+        } catch (PlayError $e) {
+            fail(502, $e->getMessage());
+        }
     }
 
     case 'vote': {

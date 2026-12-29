@@ -9,6 +9,7 @@ import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/calendar_service.dart';
 import 'package:jadavil/services/engagement_service.dart';
 import 'package:jadavil/services/reading_service.dart';
+import 'package:jadavil/services/support_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 
@@ -19,6 +20,8 @@ Future<void> main() async {
   // Restores the session from prefs; the `me` refresh runs unawaited.
   await AuthService.instance.load();
   unawaited(SyncService.instance.hydrate());
+  // Payments the server has not confirmed yet (closed app, no network).
+  unawaited(SupportService.instance.start());
   final prefs = await SharedPreferences.getInstance();
   final showOnboarding = !(prefs.getBool(kOnboardingCompletedKey) ?? false);
   runApp(JadavilApp(showOnboarding: showOnboarding));

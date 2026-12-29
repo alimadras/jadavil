@@ -453,6 +453,34 @@ CREATE TABLE IF NOT EXISTS jdv_access_requests (
   KEY idx_its (its_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 10: Google Play Billing (Phase 9).
+--
+-- One row per Play purchase token we paid points for (support_id ->
+-- jdv_support, provider 'play'). token_hash makes a token pay once.
+CREATE TABLE IF NOT EXISTS jdv_play_purchases (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  support_id     BIGINT UNSIGNED NOT NULL,
+  user_id        INT UNSIGNED NOT NULL,
+  token_hash     CHAR(64)     NOT NULL,
+  purchase_token VARCHAR(1024) NOT NULL,
+  product_id     VARCHAR(64)  NOT NULL,
+  purchase_type  TINYINT      NULL,       -- null = real, 0 = test, 1 = promo
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_token (token_hash),
+  UNIQUE KEY uniq_support (support_id),
+  KEY idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Refunded / charged-back purchases whose points were taken back (once each).
+CREATE TABLE IF NOT EXISTS jdv_support_refunds (
+  support_id     BIGINT UNSIGNED NOT NULL,
+  voided_reason  INT          NULL,       -- Play voidedReason (0 other, 1 remorse, 2 not received, 3 defective, 4 accidental, 5 fraud, 6 friendly fraud, 7 chargeback)
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (support_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;

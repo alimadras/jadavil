@@ -1,0 +1,44 @@
+name: Play refunds
+
+# Daily: ask the server to read Google Play's voided purchases (refunds,
+# chargebacks) and take back the points they earned. Harmless before Play
+# Billing is set up: the server answers play_config and this run passes.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Look back this many days (1-60)'
+        default: '30'
+
+permissions:
+  contents: read
+
+jobs:
+  refunds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Play refunds
+        env:
+          JADAVIL_API_URL: ${{ vars.JADAVIL_API_URL || 'https://msbhorizons.com/horizons/jadavil_api.php' }}
+          JADAVIL_API_KEY: ${{ secrets.JADAVIL_API_KEY }}
+          JADAVIL_ADMIN_TOKEN: ${{ secrets.JADAVIL_ADMIN_TOKEN }}
+          DAYS: ${{ github.event.inputs.days || '30' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$JADAVIL_API_KEY" ] || [ -z "$JADAVIL_ADMIN_TOKEN" ]; then
+            echo "::notice::JADAVIL_API_KEY / JADAVIL_ADMIN_TOKEN secrets not set; nothing to do."; exit 0
+          fi
+          case "$DAYS" in ''|*[!0-9]*) echo "days must be a number"; exit 1;; esac
+          code=$(curl -sS -o out.json -w '%{http_code}' -X POST "$JADAVIL_API_URL" \
+            -H 'Content-Type: application/json' -H "X-Api-Key: $JADAVIL_API_KEY" \
+            -H "Authorization: Bearer $JADAVIL_ADMIN_TOKEN" -H "X-Auth-Token: $JADAVIL_ADMIN_TOKEN" \
+            -d "{\"op\":\"playRefunds\",\"days\":$DAYS}")
+          cat out.json; echo
+          if [ "$code" = 503 ] && grep -q '"play_config"' out.json; then
+            echo "::notice::Play Billing is not set up on the server yet."; exit 0
+          fi
+          [ "$code" = 200 ] || { echo "::error::playRefunds answered HTTP $code"; exit 1; }

@@ -19,6 +19,8 @@ import copy
 import http.cookiejar
 import http.server
 import json
+import secrets
+import hashlib
 import re
 import threading
 import urllib.parse
@@ -87,7 +89,9 @@ $base = ['iss' => 'https://appleid.apple.com', 'aud' => 'com.musaaid.jadavil',
          'sub' => '001234.apple', 'email' => 'a@privaterelay.example', 'exp' => time() + 600];
 $good = $jwt($base);
 $parts = explode('.', $good);
+openssl_pkey_export($k, $pem);
 echo json_encode([
+    'pem' => $pem,
     'jwks' => ['keys' => [['kty' => 'RSA', 'kid' => 'k1', 'alg' => 'RS256',
                            'n' => $b64($d['n']), 'e' => $b64($d['e'])]]],
     'good' => $good,
@@ -107,11 +111,66 @@ GOOGLE_TOKENS = {
 }
 
 
+# Fake Google Play: purchase tokens -> (product id, purchase resource).
+PLAY_PURCHASES: dict = {}
+PLAY_VOIDED: list = []
+PLAY_CALLS = {"token": 0, "get": 0}
+PLAY_ACCESS = "play-access-token"
+
+
 class FakeIdp(http.server.BaseHTTPRequestHandler):
     jwks: dict = {}
 
+    def _send(self, body, code):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):  # noqa: N802
+        """OAuth token endpoint for the service-account JWT."""
+        form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
+        PLAY_CALLS["token"] += 1
+        try:
+            assert form["grant_type"] == ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
+            head, claims, sig = form["assertion"][0].split(".")
+            c = json.loads(base64.urlsafe_b64decode(claims + "=" * (-len(claims) % 4)))
+            assert c["scope"] == "https://www.googleapis.com/auth/androidpublisher"
+            assert c["iss"].endswith("@jadavil-test.iam.gserviceaccount.com") and sig
+            assert c["aud"].endswith("/token") and c["exp"] > c["iat"]
+        except Exception:  # noqa: BLE001
+            return self._send({"error": "invalid_grant"}, 400)
+        self._send({"access_token": PLAY_ACCESS, "expires_in": 3600, "token_type": "Bearer"}, 200)
+
+    def _play_get(self, u):
+        if self.headers.get("Authorization") != "Bearer " + PLAY_ACCESS:
+            return self._send({"error": {"code": 401}}, 401)
+        parts = u.path.split("/")
+        # /androidpublisher/v3/applications/<pkg>/purchases/...
+        if parts[4] != "com.musaaid.jadavil":
+            return self._send({"error": {"code": 404}}, 404)
+        if parts[6] == "voidedpurchases":
+            q = urllib.parse.parse_qs(u.query)
+            assert q["type"] == ["0"] and int(q["startTime"][0]) > 0
+            page = int(q.get("token", ["0"])[0])
+            items = PLAY_VOIDED[page:page + 1]
+            body = {"voidedPurchases": items}
+            if page + 1 < len(PLAY_VOIDED):
+                body["tokenPagination"] = {"nextPageToken": str(page + 1)}
+            return self._send(body, 200)
+        product, token = urllib.parse.unquote(parts[7]), urllib.parse.unquote(parts[9])
+        PLAY_CALLS["get"] += 1
+        found = PLAY_PURCHASES.get(token)
+        if found is None or found[0] != product:
+            return self._send({"error": {"code": 400, "message": "Invalid Value"}}, 400)
+        self._send(dict(found[1], kind="androidpublisher#productPurchase"), 200)
+
     def do_GET(self):  # noqa: N802
         u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/androidpublisher/"):
+            return self._play_get(u)
         if u.path == "/jwks":
             body, code = self.jwks, 200
         else:
@@ -1512,6 +1571,108 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(self.sql("SELECT COUNT(*) AS n FROM jdv_access_requests WHERE user_id=13")[0]["n"], "0")
         finally:
             cfg.write_text(text)
+
+    # ---- Google Play Billing (Phase 9) ----
+
+    def set_play(self, *, account=True, allow_test=False):
+        cfg = self.root / "admin" / "db_config.php"
+        text = re.sub(r"\n// play-begin.*?// play-end", "", cfg.read_text(), flags=re.S)
+        idp = f"http://127.0.0.1:{self.idp.server_address[1]}"
+        block = "\n// play-begin\n$JADAVIL_SUPPORT_MODE = 'play';\n"
+        block += f"$JADAVIL_PLAY_API_BASE = {php_str(idp)};\n"
+        if account:
+            sa = {"type": "service_account", "client_email": f"billing-{self.play_run}@jadavil-test.iam.gserviceaccount.com",
+                  "private_key": self.apple["pem"], "token_uri": idp + "/token"}
+            block += f"$JADAVIL_PLAY_SERVICE_ACCOUNT_JSON = {php_str(json.dumps(sa))};\n"
+        if allow_test:
+            block += "$JADAVIL_PLAY_ALLOW_TEST = true;\n"
+        cfg.write_text(text + block + "// play-end")
+
+    def clear_play(self):
+        cfg = self.root / "admin" / "db_config.php"
+        cfg.write_text(re.sub(r"\n// play-begin.*?// play-end", "", cfg.read_text(), flags=re.S))
+
+    def play_buy(self, token, tier="support_5", user=None):
+        return self.call({"op": "supportPurchase", "tier": tier, "provider": "play", "purchase_token": token},
+                         token=user or self.T11)
+
+    def test_98_play_billing(self):
+        self.rules_setup()
+        self.play_run = secrets.token_hex(4)  # fresh access-token cache per run
+        tag11 = hashlib.sha256(b"jadavil-reader:11").hexdigest()[:40]
+        PLAY_PURCHASES.clear()
+        PLAY_VOIDED.clear()
+        ok = {"purchaseState": 0, "consumptionState": 1, "orderId": "GPA.3301-0001",
+              "obfuscatedExternalAccountId": tag11}
+        PLAY_PURCHASES.update({
+            "tok-good-000001": ("support_5", ok),
+            "tok-pending-0001": ("support_1", {"purchaseState": 2, "obfuscatedExternalAccountId": tag11}),
+            "tok-cancel-00001": ("support_1", {"purchaseState": 1}),
+            "tok-tester-00001": ("support_1", {"purchaseState": 0, "purchaseType": 0, "orderId": "GPA.3301-0002"}),
+            "tok-someone-0001": ("support_1", {"purchaseState": 0, "orderId": "GPA.3301-0003",
+                                               "obfuscatedExternalAccountId": "f" * 40}),
+            "tok-noorder-0001": ("support_20", {"purchaseState": 0, "obfuscatedExternalAccountId": tag11}),
+        })
+        try:
+            self.set_play(account=False)
+            self.assertEqual(self.call({"op": "supportInfo"}, token=self.T11)[1]["mode"], "off",
+                             "play without a service account stays off")
+            self.set_play()
+            info = self.call({"op": "supportInfo"}, token=self.T11)[1]
+            self.assertEqual((info["mode"], info["account_tag"]), ("play", tag11))
+            self.assertNotIn("account_tag", self.call({"op": "supportInfo"}, token=None)[1])
+            check = self.call({"op": "adminCheck"})[1]
+            self.assertTrue(check["play_ready"] and check["tables"]["jdv_play_purchases"])
+            before = self.points_of(11)
+            st, r = self.play_buy("tok-good-000001")
+            self.assertEqual((st, r["points"], r["already"]), (200, 600, False), r)
+            self.assertEqual(self.points_of(11), before + 600)
+            self.assertEqual(self.play_buy("tok-good-000001")[1]["already"], True, "a retry pays once")
+            st, r = self.play_buy("tok-good-000001", user=self.T13)
+            self.assertEqual((st, r["error"], r["final"]), (409, "order_used", True))
+            row = self.sql("SELECT s.order_id, s.provider, p.product_id FROM jdv_support s "
+                           "JOIN jdv_play_purchases p ON p.support_id = s.id WHERE s.user_id = 11")[0]
+            self.assertEqual((row["order_id"], row["provider"], row["product_id"]), ("GPA.3301-0001", "play", "support_5"))
+            for token, tier, code, err, final in [
+                    ("tok-pending-0001", "support_1", 409, "play_pending", False),
+                    ("tok-cancel-00001", "support_1", 400, "play_canceled", True),
+                    ("tok-tester-00001", "support_1", 400, "play_test", True),
+                    ("tok-someone-0001", "support_1", 400, "play_other_account", True),
+                    ("tok-good-000001x", "support_5", 400, "play_invalid", True),
+                    ("tok-noorder-0001", "support_1", 400, "play_invalid", True)]:
+                st, r = self.play_buy(token, tier)
+                self.assertEqual((st, r["error"], r["final"]), (code, err, final), token)
+            self.assertEqual(self.play_buy("bad token!")[1]["error"], "field:purchase_token")
+            self.assertEqual(self.call({"op": "supportPurchase", "tier": "support_1", "provider": "mock",
+                                        "order_id": "mock-order-9999"}, token=self.T11)[1]["error"], "field:provider")
+            # No order id (some test purchases): keyed on the token.
+            st, r = self.play_buy("tok-noorder-0001", "support_20")
+            self.assertEqual((st, r["points"]), (200, 2500))
+            # License testers earn points only when allowed.
+            self.set_play(allow_test=True)
+            st, r = self.play_buy("tok-tester-00001", "support_1")
+            self.assertEqual((st, r["points"]), (200, 100), r)
+            self.assertEqual(PLAY_CALLS["token"] >= 1 and PLAY_CALLS["token"] <= 2, True,
+                             f"access token cached ({PLAY_CALLS['token']} token calls)")
+            # Refunds: points come back off once; unknown tokens are skipped; paging followed.
+            PLAY_VOIDED.extend([{"purchaseToken": "tok-good-000001", "orderId": "GPA.3301-0001", "voidedReason": 1},
+                                {"purchaseToken": "tok-not-ours-01", "voidedReason": 7}])
+            mid = self.points_of(11)
+            st, r = self.call({"op": "playRefunds"})
+            self.assertEqual((st, r["checked"], r["refunded"], r["points_taken"], r["unknown"]), (200, 2, 1, 600, 1), r)
+            self.assertEqual(self.points_of(11), mid - 600)
+            self.assertEqual(self.call({"op": "playRefunds"})[1]["refunded"], 0, "once per purchase")
+            self.assertEqual(self.call({"op": "playRefunds"}, token=self.T11)[0], 403)
+            ledger = int(self.sql("SELECT COALESCE(SUM(points),0) AS p FROM jdv_points_ledger WHERE user_id=11")[0]["p"])
+            self.assertEqual(ledger, self.points_of(11), "ledger and profile agree")
+            status, html = self.admin("jadavil_support.php")
+            self.assertEqual(status, 200)
+            self.assertIn("refunded · remorse", html)
+            self.assertIn("GPA.3301-0001", html)
+            status, html = self.admin("jadavil_support.php", {"x": "1"})
+            self.assertIn("Checked 2 voided purchase(s): 0 new refund(s)", html)
+        finally:
+            self.clear_play()
 
 if __name__ == "__main__":
     unittest.main()
