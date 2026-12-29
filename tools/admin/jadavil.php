@@ -11,7 +11,7 @@ jdv_admin_head('Overview', 'home');
 <h2>Overview</h2>
 <div class="cards">
   <div class="card"><div class="muted">Waiting in the seed queue</div><div class="kpi"><?= number_format($c['candidates']) ?></div>
-    <div class="muted"><?= number_format($c['candidates_no_place']) ?> without a place · <a href="jadavil_candidates.php">review</a></div></div>
+    <div class="muted"><?= number_format($c['candidates_no_place']) ?> without a place · <a href="jadavil_candidates.php?origin=reader"><?= number_format($c['candidates_reader']) ?> from readers</a> · <a href="jadavil_candidates.php">review</a></div></div>
   <div class="card"><div class="muted">Reported comments</div><div class="kpi"><?= number_format($c['reports']) ?></div>
     <div class="muted"><a href="jadavil_reports.php">review</a></div></div>
   <div class="card"><div class="muted">Disputed events</div><div class="kpi"><?= number_format($c['disputed']) ?></div>

@@ -19,6 +19,8 @@ require_once __DIR__ . '/_jadavil_events.php';
 require_once __DIR__ . '/_jadavil_auth.php';
 require_once __DIR__ . '/_jadavil_engage.php';
 require_once __DIR__ . '/_jadavil_rules.php';
+require_once __DIR__ . '/_jadavil_candidates.php';
+require_once __DIR__ . '/_jadavil_submit.php';
 
 const ADMIN_PAGE = 50;
 const OVERRIDE_STATUSES = ['verified', 'disputed', 'pending', 'removed'];
@@ -81,6 +83,7 @@ function jdv_admin_counts(): array {
     $one = function (string $sql): int { return (int)db()->query($sql)->fetch_row()[0]; };
     return [
         'candidates' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new'"),
+        'candidates_reader' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new' AND origin = 'reader'"),
         'candidates_no_place' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new' AND needs_location = 1"),
         'reports' => $one("SELECT COUNT(DISTINCT engagement_id) FROM jdv_flags WHERE cleared = 0"),
         'disputed' => $one("SELECT COUNT(*) FROM jdv_events WHERE status = 'disputed'"),
@@ -118,6 +121,8 @@ function jdv_admin_candidates(array $f, int $offset): array {
             $where[] = 'c.date_day = ?'; $types .= 'i'; $vals[] = (int)$f['day'];
         }
     }
+    if (($f['origin'] ?? '') === 'reader') $where[] = "c.origin = 'reader'";
+    if (($f['origin'] ?? '') === 'seed') $where[] = "c.origin <> 'reader'";
     if (($f['place'] ?? '') === 'missing') $where[] = 'c.needs_location = 1';
     if (($f['place'] ?? '') === 'has') $where[] = 'c.needs_location = 0';
     if (isset($f['max_confidence']) && $f['max_confidence'] !== '' && is_numeric($f['max_confidence'])) {
@@ -134,7 +139,7 @@ function jdv_admin_candidates(array $f, int $offset): array {
     $stmt = db()->prepare(
         "SELECT c.id, c.category, c.title, c.summary, c.date_display_year, c.date_month, c.date_day,
                 c.date_precision, c.date_error, c.place_name, c.place_country, c.needs_location,
-                c.confidence, c.sources_json
+                c.confidence, c.sources_json, c.origin, c.submitted_by, c.date_calendar
            FROM jdv_seed_candidates c WHERE $w
           ORDER BY c.date_month, c.date_day, c.confidence DESC, c.id LIMIT ? OFFSET ?");
     jdv_bind($stmt, $types . 'ii', array_merge($vals, [ADMIN_PAGE, $offset]));
@@ -146,7 +151,7 @@ function jdv_admin_candidates(array $f, int $offset): array {
  * publish_verified: as a verified event. reject: never published.
  * Returns [done, skipped]. Rows without a usable date are skipped.
  */
-function jdv_admin_candidate_action(string $actor, string $action, array $ids): array {
+function jdv_admin_candidate_action(string $actor, string $action, array $ids, string $note = ''): array {
     if ($ids === []) return [0, 0];
     $ph = jdv_placeholders(count($ids));
     $types = str_repeat('i', count($ids));
@@ -157,7 +162,8 @@ function jdv_admin_candidate_action(string $actor, string $action, array $ids): 
         $stmt->execute();
         $n = $stmt->affected_rows;
         $stmt->close();
-        jdv_admin_log($actor, 'candidates.reject', count($ids) . ' ids', ['ids' => $ids, 'done' => $n]);
+        jdv_note_submissions($ids, $note);
+        jdv_admin_log($actor, 'candidates.reject', count($ids) . ' ids', ['ids' => $ids, 'done' => $n, 'note' => $note]);
         return [$n, count($ids) - $n];
     }
     if (!in_array($action, ['publish', 'publish_verified'], true)) return [0, count($ids)];
@@ -172,7 +178,9 @@ function jdv_admin_candidate_action(string $actor, string $action, array $ids): 
         'require_place' => false, 'statuses' => ['new', 'verified'], 'month' => null, 'day' => null,
         'limit' => count($ids),
     ], ['user_id' => null]);
-    jdv_admin_log($actor, "candidates.$action", count($ids) . ' ids', ['ids' => $ids, 'done' => $r['promoted']]);
+    $paid = jdv_pay_approved_submissions($ids);
+    jdv_admin_log($actor, "candidates.$action", count($ids) . ' ids',
+                  ['ids' => $ids, 'done' => $r['promoted'], 'reader_bonuses' => $paid]);
     return [$r['promoted'], count($ids) - $r['promoted']];
 }
 

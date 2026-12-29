@@ -17,14 +17,14 @@ enum BoardPeriod {
   final String label;
 }
 
-/// Board kinds the app offers (server `LEADERBOARD_KINDS`; supporters
-/// arrive with the Support page in Phase 6).
+/// Board kinds the app offers (server `LEADERBOARD_KINDS`).
 const kBoardKinds = <String, String>{
   'all': 'Everyone',
   'verifiers': 'Verifiers',
   'translators': 'Translators',
   'witnesses': 'Witnesses',
   'discussion': 'Discussion',
+  'supporters': 'Supporters',
 };
 
 class BoardRow {

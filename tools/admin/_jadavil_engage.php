@@ -25,6 +25,7 @@ const POINT_RULES = [
     'comment'     => ['base' => 2,  'cap' => 20],
     'witness'     => ['base' => 5,  'bonus' => 5, 'cap' => 50],    // bonus: with a testimony
     'vote'        => ['base' => 1,  'cap' => 20],                  // agreeing with a translation / other date
+    'submit'      => ['base' => 10, 'bonus' => 25, 'cap' => 50],   // bonus: published by an admin (uncapped)
 ];
 const ENGAGE_KINDS = ['relevance', 'verdict', 'alt_date', 'translation', 'comment', 'witness'];
 const ENGAGE_BATCH_MAX = 50;
@@ -139,16 +140,7 @@ function jdv_witness_allowed(array $ev): bool {
  */
 function jdv_award(int $userId, string $kind, int $eventId, int $engagementId, string $reason, int $points,
                    bool $capped = true): int {
-    $give = $points;
-    if ($capped) {
-        $cap = POINT_RULES[$kind]['cap'];
-        $today = db()->prepare(
-            "SELECT COALESCE(SUM(points), 0) AS p FROM jdv_points_ledger
-              WHERE user_id = ? AND kind = ? AND reason <> 'promoted' AND created_at >= UTC_DATE()");
-        $today->bind_param('is', $userId, $kind);
-        $used = (int)fetch_one($today)['p'];
-        $give = max(0, min($points, $cap - $used));
-    }
+    $give = $capped ? jdv_capped($userId, $kind, $points) : $points;
     $ins = db()->prepare(
         "INSERT IGNORE INTO jdv_points_ledger (user_id, kind, event_id, engagement_id, reason, points, created_at)
          VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())");
@@ -164,6 +156,37 @@ function jdv_award(int $userId, string $kind, int $eventId, int $engagementId, s
         $up->close();
     }
     return $give;
+}
+
+/** $points cut to what is left of the kind's daily cap today (UTC). */
+function jdv_capped(int $userId, string $kind, int $points): int {
+    $cap = POINT_RULES[$kind]['cap'];
+    $today = db()->prepare(
+        "SELECT COALESCE(SUM(points), 0) AS p FROM jdv_points_ledger
+          WHERE user_id = ? AND kind = ? AND reason NOT IN ('promoted', 'approved') AND created_at >= UTC_DATE()");
+    $today->bind_param('is', $userId, $kind);
+    $used = (int)fetch_one($today)['p'];
+    return max(0, min($points, $cap - $used));
+}
+
+/**
+ * A ledger row not tied to an engagement (submissions, support). The
+ * caller guarantees once-only (a flag it flips atomically first).
+ */
+function jdv_ledger_add(int $userId, string $kind, ?int $eventId, string $reason, int $points): int {
+    $ins = db()->prepare(
+        "INSERT INTO jdv_points_ledger (user_id, kind, event_id, engagement_id, reason, points, created_at)
+         VALUES (?, ?, ?, NULL, ?, ?, UTC_TIMESTAMP())");
+    $ins->bind_param('isisi', $userId, $kind, $eventId, $reason, $points);
+    $ins->execute();
+    $ins->close();
+    if ($points !== 0) {
+        $up = db()->prepare("UPDATE jdv_profiles SET points = points + ? WHERE user_id = ?");
+        $up->bind_param('ii', $points, $userId);
+        $up->execute();
+        $up->close();
+    }
+    return $points;
 }
 
 /**

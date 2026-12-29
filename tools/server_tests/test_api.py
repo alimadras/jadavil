@@ -1232,5 +1232,112 @@ class ApiTest(unittest.TestCase):
             self.engage([{"event_id": eid, "kind": "relevance", "score": 3}], token=tok)
         self.assertAlmostEqual(self.ev(eid)["relevance"], base, places=3)
 
+    # ---- submissions + support (Phase 6) ----
+
+    def submission(self, cid="sub-00000001", **over):
+        b = {"op": "submitEvent", "client_id": cid, "category": "event",
+             "title": "Founding of the Jamea in Surat", "summary": "A seminary is founded.",
+             "date": {"calendar": "hijri", "year": 1229, "month": 5, "day": 10, "precision": "day"},
+             "place": {"name": "Surat", "country": "India"},
+             "people": ["Syedna Abdeali Saifuddin"],
+             "sources": [{"title": "A family chronicle", "url": "https://example.org/c"}]}
+        b.update(over)
+        return b
+
+    def points_of(self, uid):
+        return int(self.sql(f"SELECT points FROM jdv_profiles WHERE user_id = {uid}")[0]["points"])
+
+    def test_90_submit_review_publish(self):
+        self.rules_setup()
+        st, r = self.call(self.submission(), token=self.T10)
+        self.assertEqual(st, 200, r)
+        self.assertEqual((r["points"], r["already"], r["user"]["points"]), (10, False, 10))
+        # A retry is the same submission, no more points.
+        st, again = self.call(self.submission(), token=self.T10)
+        self.assertEqual((again["submission_id"], again["points"], again["already"]),
+                         (r["submission_id"], 0, True))
+        cand = self.sql("SELECT id, origin, date_year, date_month, date_day, date_calendar, jdn, hijri_year, "
+                        "hijri_month, hijri_day, place_name, submitted_by, status FROM jdv_seed_candidates "
+                        "WHERE external_id = 'reader:10:sub-00000001'")[0]
+        self.assertEqual((cand["origin"], cand["date_calendar"], cand["submitted_by"], cand["status"]),
+                         ("reader", "hijri", "user:10", "new"))
+        self.assertEqual((int(cand["hijri_year"]), int(cand["hijri_month"]), int(cand["hijri_day"])), (1229, 5, 10))
+        self.assertEqual(int(cand["date_year"]), 1814)
+        mine = self.call({"op": "mySubmissions"}, token=self.T10)[1]["items"]
+        self.assertEqual((mine[0]["state"], mine[0]["title"], mine[0]["event_id"]),
+                         ("waiting", "Founding of the Jamea in Surat", None))
+        self.assertEqual(self.call({"op": "mySubmissions"}, token=self.T11)[1]["items"], [], "only your own")
+        # Validation.
+        bad = {
+            "date_invalid": self.submission("sub-bad00001", date={"calendar": "hijri", "year": 1229, "month": 2,
+                                                                  "day": 30, "precision": "day"}),
+            "date_future": self.submission("sub-bad00002", date={"calendar": "western", "year": 2999, "month": 1,
+                                                                 "day": 1, "precision": "day"}),
+            "field:sources": self.submission("sub-bad00003", sources=[]),
+            "field:place": self.submission("sub-bad00004", place=None),
+            "field:category": self.submission("sub-bad00005", category="observance"),
+        }
+        for err, body in bad.items():
+            st, b = self.call(body, token=self.T10)
+            self.assertEqual((st, b.get("error")), (400, err), err)
+        self.assertEqual(self.call(self.submission("sub-anon0001"), token=None)[0], 401)
+        # The admin publishes it: +25 once, and it is an event.
+        status, html = self.admin("jadavil_candidates.php", query="?origin=reader")
+        self.assertIn("Founding of the Jamea in Surat", html)
+        self.assertIn("reader 10", html)
+        self.admin("jadavil_candidates.php", [("action", "publish"), ("ids[]", cand["id"])])
+        self.assertEqual(self.points_of(10), 35)
+        self.admin("jadavil_candidates.php", [("action", "publish"), ("ids[]", cand["id"])])
+        self.assertEqual(self.points_of(10), 35, "the bonus is paid once")
+        mine = self.call({"op": "mySubmissions"}, token=self.T10)[1]["items"][0]
+        self.assertEqual(mine["state"], "published")
+        ev = self.ev(mine["event_id"])
+        self.assertEqual((ev["date"]["calendar_origin"], ev["place"]["name"], ev["people"][0]["name"]),
+                         ("hijri", "Surat", "Syedna Abdeali Saifuddin"))
+        # A rejected one carries the note back.
+        st, r2 = self.call(self.submission("sub-00000002", title="Something unsourced"), token=self.T10)
+        cid2 = self.sql("SELECT id FROM jdv_seed_candidates WHERE external_id = 'reader:10:sub-00000002'")[0]["id"]
+        self.admin("jadavil_candidates.php", [("action", "reject"), ("ids[]", cid2), ("note", "Needs a published source")])
+        rej = [m for m in self.call({"op": "mySubmissions"}, token=self.T10)[1]["items"] if m["title"] == "Something unsourced"][0]
+        self.assertEqual((rej["state"], rej["note"]), ("rejected", "Needs a published source"))
+        self.assertEqual(self.points_of(10), 45, "submit points stay; no bonus")
+        # Daily cap: 50 a day from submitting (the approval bonus is outside it).
+        for i in range(3, 8):
+            self.call(self.submission(f"sub-0000000{i}", title=f"Event {i}"), token=self.T10)
+        self.assertEqual(self.points_of(10), 50 + 25)
+
+    def set_support_mode(self, mode):
+        cfg = self.root / "admin" / "db_config.php"
+        text = cfg.read_text()
+        text = re.sub(r"\n\$JADAVIL_SUPPORT_MODE = '[a-z]+';", "", text)
+        if mode is not None:
+            text += f"\n$JADAVIL_SUPPORT_MODE = '{mode}';"
+        cfg.write_text(text)
+
+    def test_91_support(self):
+        self.rules_setup()
+        try:
+            info = self.call({"op": "supportInfo"}, token=None)[1]
+            self.assertEqual((info["mode"], info["mine"]), ("off", None))
+            self.assertEqual([t["points"] for t in info["tiers"]], [100, 600, 2500])
+            buy = {"op": "supportPurchase", "tier": "support_5", "provider": "mock", "order_id": "mock-order-0001"}
+            self.assertEqual(self.call(buy, token=self.T11)[1]["error"], "support_off")
+            self.set_support_mode("mock")
+            st, r = self.call(buy, token=self.T11)
+            self.assertEqual((st, r["points"], r["already"], r["user"]["points"]), (200, 600, False, 600))
+            st, r = self.call(buy, token=self.T11)
+            self.assertEqual((r["points"], r["already"]), (0, True), "same order pays once")
+            st, r = self.call(buy, token=self.T13)
+            self.assertEqual((st, r["error"]), (409, "order_used"))
+            self.assertEqual(self.call(dict(buy, provider="play"), token=self.T11)[1]["error"], "field:provider")
+            self.assertEqual(self.call(dict(buy, tier="support_9"), token=self.T11)[1]["error"], "field:tier")
+            info = self.call({"op": "supportInfo"}, token=self.T11)[1]
+            self.assertEqual(info["mine"], {"count": 1, "points": 600})
+            board = self.call({"op": "leaderboard", "period": "week", "kind": "supporters"}, token=self.T11)[1]
+            self.assertEqual(board["rows"][0]["points"], 600)
+            self.assertTrue(board["rows"][0].get("me"))
+        finally:
+            self.set_support_mode(None)
+
 if __name__ == "__main__":
     unittest.main()

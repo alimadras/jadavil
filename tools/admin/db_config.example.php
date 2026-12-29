@@ -37,3 +37,8 @@ $JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];
 // appears but the page still says Forbidden, PHP cannot see the user on
 // this host: then set this to true.
 // $JADAVIL_ADMIN_TRUST_HTACCESS = true;
+
+// Support purchases (Phase 6). 'off' (default): no purchases. 'mock': test
+// purchases that move no money but award real points; use only while
+// testing, never on a public build.
+// $JADAVIL_SUPPORT_MODE = 'mock';

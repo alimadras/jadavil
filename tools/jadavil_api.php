@@ -172,6 +172,8 @@ require_once __DIR__ . '/admin/_jadavil_engage.php';
 require_once __DIR__ . '/admin/_jadavil_leaderboard.php';
 require_once __DIR__ . '/admin/_jadavil_rules.php';
 require_once __DIR__ . '/admin/_jadavil_timeline.php';
+require_once __DIR__ . '/admin/_jadavil_submit.php';
+require_once __DIR__ . '/admin/_jadavil_support.php';
 
 /** Signed-in user row or 401. */
 /** A list of short strings (at most 20), e.g. place names to filter on. */
@@ -302,6 +304,27 @@ try {
         if ($kind !== null && !in_array($kind, ENGAGE_KINDS, true)) fail(400, 'field:kind');
         ok(jdv_my_contributions($u, $kind, in_int($body, 'limit', 1, 100, 50),
             in_int($body, 'before_id', 1, PHP_INT_MAX, PHP_INT_MAX)));
+    }
+
+    case 'submitEvent': {
+        $u = require_user();
+        try {
+            $r = jdv_submit_event($u, $body);
+        } catch (SubmitError $e) {
+            fail(400, $e->getMessage());
+        }
+        ok($r + ['user' => jdv_user_public((int)$u['id'])]);
+    }
+
+    case 'mySubmissions':
+        ok(jdv_my_submissions(require_user()));
+
+    case 'supportInfo':
+        ok(jdv_support_info(current_user_row()));
+
+    case 'supportPurchase': {
+        $u = require_user();
+        ok(jdv_support_purchase($u, $body) + ['user' => jdv_user_public((int)$u['id'])]);
     }
 
     case 'vote': {
