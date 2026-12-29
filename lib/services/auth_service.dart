@@ -6,6 +6,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
+import 'package:jadavil/services/engagement_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 
 /// The signed-in user, as the server's `jdv_user_public()` returns it.
@@ -125,7 +126,7 @@ class AuthService extends ChangeNotifier {
       } catch (_) {}
     }
     notifyListeners();
-    unawaited(refreshUser());
+    unawaited(refreshUser().then((_) => EngagementService.instance.drain()));
   }
 
   /// Re-read the user row (points, rank, access). A 401 means the token was
@@ -209,7 +210,12 @@ class AuthService extends ChangeNotifier {
     await _setUser(body['user']);
   }
 
+  /// The user row an op answered with (e.g. `engage`): new points / rank.
+  Future<void> applyServerUser(Object? raw) => _setUser(raw);
+
   Future<void> signOut() async {
+    // Send queued engagements while the token still works, then forget them.
+    await EngagementService.instance.forgetReader();
     if (_token != null) {
       try {
         await SyncService.instance.call({'op': 'signOut'});
@@ -237,6 +243,7 @@ class AuthService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kTokenKey, token);
     await _setUser(body['user']);
+    unawaited(EngagementService.instance.drain());
   }
 
   Future<void> _setUser(Object? raw) async {

@@ -9,8 +9,8 @@
 -- prefixed `jdv_` so nothing collides with Lisanish tables.
 --
 -- Migration 2 (below) adds the published tables jdv_events, jdv_places,
--- jdv_people, jdv_event_people, jdv_sources. Migration 3 adds jdv_profiles.
--- Later: engagements, points ledger.
+-- jdv_people, jdv_event_people, jdv_sources. Migration 3 adds jdv_profiles,
+-- migration 4 jdv_engagements, jdv_points_ledger, jdv_event_stats.
 
 SET NAMES utf8mb4;
 
@@ -248,6 +248,69 @@ CREATE TABLE IF NOT EXISTS jdv_profiles (
   updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (user_id),
   KEY idx_points (leaderboard_visible, points)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Migration 4: engagements and points (Phase 3).
+--
+-- One row per (user, event, kind, ukey). ukey is '' for relevance, verdict
+-- and witness (one each per event, editable), the language for a
+-- translation, "<jdn>:<precision>" for an alternate date, and the client's
+-- id for a comment (so a retried comment lands once).
+-- score: relevance 1-5, verdict 1 true / 0 false. body: comment text,
+-- testimony, translated title, or the alternate date's note. extra: JSON
+-- (sources, the alternate date, the translated summary).
+
+CREATE TABLE IF NOT EXISTS jdv_engagements (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     INT UNSIGNED NOT NULL,
+  event_id    BIGINT UNSIGNED NOT NULL,
+  kind        VARCHAR(12)  NOT NULL,    -- relevance | verdict | alt_date | translation | comment | witness
+  ukey        VARCHAR(64)  NOT NULL DEFAULT '',
+  score       TINYINT      NULL,
+  body        TEXT         NULL,
+  lang        VARCHAR(16)  NULL,
+  alt_jdn     INT          NULL,
+  extra       TEXT         NULL,
+  status      VARCHAR(12)  NOT NULL DEFAULT 'visible',  -- visible | hidden (moderation, Phase 4)
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_engagement (user_id, event_id, kind, ukey),
+  KEY idx_event_kind (event_id, kind, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Every award, once per (engagement, reason). Points per day per kind are
+-- capped; a capped award is still written, with 0 points, so it is never
+-- paid later. jdv_profiles.points is the running total of this table.
+CREATE TABLE IF NOT EXISTS jdv_points_ledger (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id        INT UNSIGNED NOT NULL,
+  kind           VARCHAR(12)  NOT NULL,   -- engagement kind, later also submit / support / clawback
+  event_id       BIGINT UNSIGNED NULL,
+  engagement_id  BIGINT UNSIGNED NULL,
+  reason         VARCHAR(16)  NOT NULL,   -- base | bonus | ...
+  points         INT          NOT NULL,
+  created_at     DATETIME     NOT NULL,   -- UTC
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_award (engagement_id, reason),
+  KEY idx_user_day (user_id, kind, created_at),
+  KEY idx_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-event counters, recomputed on every engagement (Phase 4 thresholds
+-- read these).
+CREATE TABLE IF NOT EXISTS jdv_event_stats (
+  event_id         BIGINT UNSIGNED NOT NULL,
+  relevance_votes  INT UNSIGNED NOT NULL DEFAULT 0,
+  relevance_sum    INT UNSIGNED NOT NULL DEFAULT 0,
+  verdict_true     INT UNSIGNED NOT NULL DEFAULT 0,
+  verdict_false    INT UNSIGNED NOT NULL DEFAULT 0,
+  alt_dates        INT UNSIGNED NOT NULL DEFAULT 0,
+  translations     INT UNSIGNED NOT NULL DEFAULT 0,
+  comments         INT UNSIGNED NOT NULL DEFAULT 0,
+  witnesses        INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (event_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Sanity checks after running:

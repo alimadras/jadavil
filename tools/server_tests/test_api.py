@@ -611,6 +611,158 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call({"op": "authApple", "idToken": "a.b"}, token=None)[1]["error"],
                          "apple_verify_shape")
 
+    # ---- engagements + points ----
+
+    def visible_event(self, where):
+        rows = self.sql("SELECT id FROM jdv_events WHERE status <> 'removed' AND section = 'general' "
+                        f"AND {where} ORDER BY id LIMIT 1")
+        self.assertTrue(rows, where)
+        return int(rows[0]["id"])
+
+    def engage(self, items, token=PLAIN_TOKEN):
+        return self.call({"op": "engage", "items": items}, token=token)
+
+    def points(self, user_id=2):
+        return int(self.sql(f"SELECT points FROM jdv_profiles WHERE user_id={user_id}")[0]["points"])
+
+    def test_30_engage_points_once_and_edits(self):
+        ev = self.visible_event("category='event' AND date_year < 1900")
+        self.assertEqual(self.engage([{"event_id": ev, "kind": "relevance", "score": 4}], token=None)[0], 401)
+        status, body = self.engage([
+            {"client_id": "r1", "event_id": ev, "kind": "relevance", "score": 4},
+            {"client_id": "v1", "event_id": ev, "kind": "verdict", "value": True},
+        ])
+        self.assertEqual(status, 200, body)
+        self.assertEqual([r["points"] for r in body["results"]], [1, 2])
+        self.assertEqual((body["points_awarded"], body["user"]["points"]), (3, 3))
+        # Change the mark and the verdict: stored, no new points.
+        body = self.engage([
+            {"client_id": "r2", "event_id": ev, "kind": "relevance", "score": 2},
+            {"client_id": "v2", "event_id": ev, "kind": "verdict", "value": False},
+        ])[1]
+        self.assertEqual(body["points_awarded"], 0)
+        # Adding a source later earns the bonus once.
+        src = {"title": "Encyclopaedia of Islam", "url": "https://example.org/eoi"}
+        self.assertEqual(self.engage([{"event_id": ev, "kind": "verdict", "value": False,
+                                       "source": src}])[1]["points_awarded"], 3)
+        self.assertEqual(self.engage([{"event_id": ev, "kind": "verdict", "value": False,
+                                       "source": src}])[1]["points_awarded"], 0)
+        self.assertEqual(self.points(), 6)
+        mine = self.call({"op": "myEngagements", "event_id": ev}, token=PLAIN_TOKEN)[1]["items"]
+        by = {m["kind"]: m for m in mine}
+        self.assertEqual((by["relevance"]["score"], by["relevance"]["points"]), (2, 1))
+        self.assertEqual((by["verdict"]["value"], by["verdict"]["source"]["title"], by["verdict"]["points"]),
+                         (False, "Encyclopaedia of Islam", 5))
+        # The event payload carries the counters, and refresh sees the change.
+        e = self.call({"op": "event", "id": ev})[1]["event"]
+        self.assertEqual(e["engagement"]["relevance_votes"], 1)
+        self.assertEqual(e["engagement"]["relevance_avg"], 2.0)
+        self.assertEqual((e["engagement"]["verdict_true"], e["engagement"]["verdict_false"]), (0, 1))
+        # A second user's mark averages in.
+        self.engage([{"event_id": ev, "kind": "relevance", "score": 5}], token=USER_TOKEN)
+        e = self.call({"op": "event", "id": ev})[1]["event"]
+        self.assertEqual((e["engagement"]["relevance_votes"], e["engagement"]["relevance_avg"]), (2, 3.5))
+
+    def test_31_item_errors_do_not_sink_the_batch(self):
+        ev = self.visible_event("category='event' AND date_year < 1900")
+        body = self.engage([
+            {"client_id": "bad-1", "event_id": ev, "kind": "relevance", "score": 9},
+            {"client_id": "bad-2", "event_id": 999999999, "kind": "relevance", "score": 3},
+            {"client_id": "bad-3", "event_id": ev, "kind": "nope"},
+            {"client_id": "bad-4", "event_id": ev, "kind": "alt_date",
+             "date": {"calendar": "western", "year": 1500, "month": 2, "day": 30, "precision": "day"},
+             "source": {"title": "x"}},
+            {"client_id": "bad-5", "event_id": ev, "kind": "alt_date",
+             "date": {"calendar": "western", "year": 1500, "precision": "year"}},
+            {"client_id": "bad-6", "event_id": ev, "kind": "verdict", "value": True,
+             "source": {"title": "t", "url": "javascript:alert(1)"}},
+            {"client_id": "bad-7", "event_id": ev, "kind": "translation", "lang": "Urdu!", "title": "x"},
+            {"client_id": "ok-8", "event_id": ev, "kind": "translation", "lang": "ur", "title": "  عنوان  "},
+        ])[1]
+        errors = [r.get("error") for r in body["results"]]
+        self.assertEqual(errors, ["field:score", "not_found", "field:kind", "field:date", "field:source",
+                                  "field:source.url", "field:lang", None])
+        self.assertEqual(body["results"][-1]["points"], 5)
+        self.assertEqual(self.engage([{"event_id": ev, "kind": "relevance"}] * 51)[0], 400)
+
+    def test_32_alt_dates_comments_caps(self):
+        ev = self.visible_event("category='event' AND date_year < 1900 AND jdn IS NOT NULL")
+        src = {"title": "Tarikh al-Tabari"}
+        hijri = {"calendar": "hijri", "year": 300, "month": 7, "day": 15, "precision": "day"}
+        r = self.engage([{"event_id": ev, "kind": "alt_date", "date": hijri, "source": src}])[1]
+        self.assertEqual(r["results"][0]["points"], 10)
+        # Same date again: no points; a 30th in a 29-day Hijri month is invalid.
+        self.assertEqual(self.engage([{"event_id": ev, "kind": "alt_date", "date": hijri,
+                                       "source": src}])[1]["points_awarded"], 0)
+        bad = dict(hijri, month=2, day=30)
+        self.assertEqual(self.engage([{"event_id": ev, "kind": "alt_date", "date": bad,
+                                       "source": src}])[1]["results"][0]["error"], "field:date")
+        same = self.sql(f"SELECT date_year, date_month, date_day FROM jdv_events WHERE id={ev}")[0]
+        same_date = {"calendar": "western", "year": int(same["date_year"]), "month": int(same["date_month"]),
+                     "day": int(same["date_day"]), "precision": "day"}
+        self.assertEqual(self.engage([{"event_id": ev, "kind": "alt_date", "date": same_date,
+                                       "source": src}])[1]["results"][0]["error"], "same_date")
+        for y in (1001, 1002):
+            self.engage([{"event_id": ev, "kind": "alt_date", "source": src,
+                          "date": {"calendar": "western", "year": y, "precision": "year"}}])
+        over = self.engage([{"event_id": ev, "kind": "alt_date", "source": src,
+                             "date": {"calendar": "western", "year": 1003, "precision": "year"}}])[1]
+        self.assertEqual(over["results"][0]["error"], "limit")
+        # Comments: a retry with the same client_id lands once; 2 points each
+        # up to the 20-a-day cap.
+        c = {"client_id": "comment-0001", "event_id": ev, "kind": "comment", "text": "First!\n\n\n\nSecond line"}
+        self.assertEqual(self.engage([c])[1]["points_awarded"], 2)
+        self.assertEqual(self.engage([c])[1]["points_awarded"], 0)
+        got = [self.engage([{"client_id": f"comment-{i:04d}", "event_id": ev, "kind": "comment",
+                             "text": f"note {i}"}])[1]["points_awarded"] for i in range(2, 13)]
+        self.assertEqual(sum(got), 18)  # 9 more paid, then the cap
+        self.assertEqual(got[-2:], [0, 0])
+        disc = self.call({"op": "discussion", "event_id": ev, "limit": 5}, token=None)[1]
+        self.assertEqual(len(disc["items"]), 5)
+        self.assertTrue(disc["more"])
+        self.assertEqual(disc["items"][0]["text"], "note 12")
+        self.assertNotIn("points", disc["items"][0])
+        self.assertNotIn("client_id", disc["items"][0])
+        last = disc["items"][-1]["id"]
+        rest = self.call({"op": "discussion", "event_id": ev, "limit": 100, "before_id": last}, token=None)[1]
+        texts = [i["text"] for i in rest["items"]]
+        self.assertEqual(texts[-1], "First!\n\nSecond line")
+        self.assertFalse(rest["more"])
+        e = self.call({"op": "event", "id": ev})[1]["event"]
+        self.assertEqual((e["engagement"]["comments"], e["engagement"]["alt_dates"]), (12, 3))
+
+    def test_33_witness_only_recent(self):
+        old = self.visible_event("category='event' AND date_year < 1900")
+        recent = self.visible_event("category='event' AND date_year >= YEAR(CURDATE()) - 90")
+        self.assertEqual(self.engage([{"event_id": old, "kind": "witness"}])[1]["results"][0]["error"],
+                         "not_recent")
+        r = self.engage([{"event_id": recent, "kind": "witness",
+                          "testimony": "I was in the square that morning."}], token=USER_TOKEN)[1]
+        self.assertEqual(r["results"][0]["points"], 10)
+        # A re-send replaces the row (the app always sends the full state).
+        self.assertEqual(self.engage([{"event_id": recent, "kind": "witness",
+                                       "testimony": "I was in the square that morning."}],
+                                     token=USER_TOKEN)[1]["points_awarded"], 0)
+        e = self.call({"op": "event", "id": recent})[1]["event"]
+        self.assertEqual(e["witness_count"], 1)
+        disc = self.call({"op": "discussion", "event_id": recent})[1]["items"]
+        self.assertEqual((disc[0]["kind"], disc[0]["testimony"]), ("witness", "I was in the square that morning."))
+        self.assertIn("author", disc[0])
+        # Ledger and profile agree.
+        for uid in (1, 2):
+            ledger = int(self.sql(f"SELECT COALESCE(SUM(points),0) AS p FROM jdv_points_ledger "
+                                  f"WHERE user_id={uid}")[0]["p"])
+            self.assertEqual(ledger, self.points(uid))
+
+    def test_34_gated_event_cannot_be_engaged(self):
+        gated = self.sql("SELECT id FROM jdv_events WHERE section='fatimid' LIMIT 1")
+        self.assertTrue(gated)
+        gid = int(gated[0]["id"])
+        r = self.engage([{"event_id": gid, "kind": "relevance", "score": 3}])[1]
+        self.assertEqual(r["results"][0]["error"], "not_found")
+        self.assertEqual(self.call({"op": "discussion", "event_id": gid})[0], 404)
+        self.assertEqual(self.call({"op": "myEngagements", "event_id": gid}, token=PLAIN_TOKEN)[0], 404)
+
 
 if __name__ == "__main__":
     unittest.main()

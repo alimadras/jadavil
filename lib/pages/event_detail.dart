@@ -6,12 +6,15 @@ import 'package:jadavil/models/event.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/date_badge.dart';
+import 'package:jadavil/widgets/engage_panel.dart';
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/linen_background.dart';
 
 /// Full, read-only view of one event: both dates, place, people and every
 /// source with its attribution. Shows the cached copy at once and swaps in
-/// the server's when it arrives. Engagement actions land in Phase 3.
+/// the server's when it arrives. [EngagePanel] carries the reader's
+/// relevance mark, verdict, other dates, translations, "I was there" and the
+/// discussion.
 class EventDetailPage extends StatefulWidget {
   const EventDetailPage({super.key, required this.event});
 
@@ -122,8 +125,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
             else
               const _Notice(
                 icon: Icons.wrong_location_outlined,
-                text: 'No location yet. Adding one will be a contribution you '
-                    'can make once sign-in arrives.',
+                text: 'No location recorded yet.',
               ),
             if (e.people.isNotEmpty) ...[
               const _Heading('People'),
@@ -147,6 +149,8 @@ class _EventDetailPageState extends State<EventDetailPage> {
             if (e.sources.isEmpty)
               const Text('No sources recorded.',
                   style: TextStyle(color: AppColors.onSurfaceMuted)),
+            const _Heading('Your take'),
+            EngagePanel(key: ValueKey('engage-${e.id}'), event: e),
           ],
         ),
       ),
