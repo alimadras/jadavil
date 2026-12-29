@@ -237,6 +237,16 @@ class FullYearRegressions(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(stats["repeats_dropped"], 1)
 
+    def test_abbreviations_do_not_end_the_title(self):
+        feed = {"holidays": [
+            {"text": "Christian feast day:\nSt. Paul the Apostle (solo feast day)", "pages": []},
+            {"text": "Feast of St. Paul's Shipwreck (Malta)", "pages": []},
+            {"text": "Boxing Day. If it is a Sunday, it moves.", "pages": []},
+        ]}
+        rows, _ = mapping.build_day(6, 30, feed)
+        self.assertEqual(sorted(r["title"] for r in rows), [
+            "Boxing Day", "Christian feast day: St. Paul the Apostle", "Feast of St. Paul's Shipwreck"])
+
     def test_long_heading_stays_out_of_the_title(self):
         head = ("Sidereal winter solstice's eve celebrations in South and Southeast Asian "
                 "cultures; the last day of the six-month Dakshinayana period (see January 14):")

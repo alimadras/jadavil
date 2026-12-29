@@ -228,8 +228,22 @@ def _parent_name(parent: str) -> str:
     return re.split(r"[,(.]", base, maxsplit=1)[0].strip()
 
 
+# A full stop after one of these (or a lone initial) does not end a sentence:
+# "St. Paul's Shipwreck", "Mt. Carmel", "J. R. R. Tolkien".
+_ABBREV = {"st", "sts", "ste", "mt", "dr", "fr", "br", "rev", "gen", "no", "vol", "ca", "c"}
+
+
+def _first_sentence(text: str) -> str:
+    for m in re.finditer(r"\. ", text):
+        word = re.split(r"[\s(]", text[:m.start()])[-1]
+        if word.lower() in _ABBREV or re.fullmatch(r"[A-Z]", word):
+            continue
+        return text[:m.start()]
+    return text
+
+
 def _observance_title(line: str) -> str:
-    first = _RELATED.sub("", line).split(". ")[0]
+    first = _first_sentence(_RELATED.sub("", line))
     return _TRAILING_PARENS.sub("", first).rstrip(":").strip()
 
 
