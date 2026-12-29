@@ -29,6 +29,11 @@ const JDV_RULES = [
     'translation' => ['min_weight' => 2.0, 'promotion_bonus' => 10],
     // A comment or testimony is hidden once flags weigh this much.
     'flag' => ['hide_weight' => 3.0],
+    // Relevance (timeline level of detail) = the seed baseline (0..1) moved
+    // by readers' 1-5 marks: an average of 5 adds max_shift, 1 takes it
+    // away, at full strength from full_votes marks. Each witness adds
+    // per_witness, up to max_witness.
+    'relevance' => ['max_shift' => 0.5, 'full_votes' => 10, 'per_witness' => 0.02, 'max_witness' => 0.2],
 ];
 
 const FLAG_REASONS = ['spam', 'abuse', 'off_topic', 'false'];

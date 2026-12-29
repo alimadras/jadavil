@@ -33,6 +33,8 @@ jobs:
             run: flutter test --timeout 30s test/my_contributions_test.dart
           - name: self-regulation
             run: flutter test --timeout 30s test/rules_ui_test.dart
+          - name: timeline
+            run: flutter test --timeout 60s test/timeline_lod_test.dart test/timeline_page_test.dart
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4

@@ -171,8 +171,21 @@ require_once __DIR__ . '/admin/_jadavil_auth.php';
 require_once __DIR__ . '/admin/_jadavil_engage.php';
 require_once __DIR__ . '/admin/_jadavil_leaderboard.php';
 require_once __DIR__ . '/admin/_jadavil_rules.php';
+require_once __DIR__ . '/admin/_jadavil_timeline.php';
 
 /** Signed-in user row or 401. */
+/** A list of short strings (at most 20), e.g. place names to filter on. */
+function in_string_list(array $b, string $k, int $maxLen): array {
+    $v = $b[$k] ?? [];
+    if (!is_array($v) || count($v) > 20) fail(400, "field:$k");
+    $out = [];
+    foreach ($v as $s) {
+        if (!is_string($s) || $s === '' || mb_strlen($s) > $maxLen) fail(400, "field:$k");
+        $out[] = $s;
+    }
+    return array_values(array_unique($out));
+}
+
 function require_user(): array {
     $u = current_user_row();
     if ($u === null) fail(401, 'unauthorized');
@@ -360,6 +373,22 @@ try {
         if ($e === null) fail(404, 'not_found');
         ok(['event' => $e]);
     }
+
+    case 'range': {
+        $start = in_int($body, 'start_jdn', -10000000, 10000000);
+        $end = in_int($body, 'end_jdn', -10000000, 10000000);
+        if ($end < $start) fail(400, 'field:end_jdn');
+        ok(timeline_range([
+            'start' => $start, 'end' => $end,
+            'limit' => in_int($body, 'limit', 1, RANGE_LIMIT_MAX, 150),
+            'categories' => in_enum_list($body, 'categories', TIMELINE_CATEGORIES),
+            'regions' => in_string_list($body, 'regions', 64),
+            'countries' => in_string_list($body, 'countries', 128),
+        ], current_user_row()));
+    }
+
+    case 'placeFacets':
+        ok(timeline_place_facets(current_user_row()));
 
     case 'refresh': {
         $cursor = $body['cursor'] ?? '';
