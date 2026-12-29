@@ -213,9 +213,9 @@ function jdv_refresh_event_stats(int $eventId): void {
                 COALESCE(SUM(kind = 'verdict' AND score = 0), 0),
                 COALESCE(SUM(kind = 'alt_date'), 0),
                 COALESCE(SUM(kind = 'translation'), 0),
-                COALESCE(SUM(kind = 'comment' AND status = 'visible'), 0),
+                COALESCE(SUM(kind = 'comment'), 0),
                 COALESCE(SUM(kind = 'witness'), 0)
-           FROM jdv_engagements WHERE event_id = ?
+           FROM jdv_engagements WHERE event_id = ? AND status = 'visible'
          ON DUPLICATE KEY UPDATE
               relevance_votes = VALUES(relevance_votes), relevance_sum = VALUES(relevance_sum),
               verdict_true = VALUES(verdict_true), verdict_false = VALUES(verdict_false),

@@ -31,3 +31,9 @@ $JADAVIL_ADMIN_USER_IDS = [];
 // $JADAVIL_GOOGLE_OAUTH_CLIENT_IDS = ['<web-client-id>.apps.googleusercontent.com'];
 // Apple: the bundle id, plus a Services ID if you set one up for web/Android.
 $JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];
+
+// Admin pages (horizons/admin/jadavil.php). They refuse to run unless the
+// web server checked the admin password (.htaccess). If the password prompt
+// appears but the page still says Forbidden, PHP cannot see the user on
+// this host: then set this to true.
+// $JADAVIL_ADMIN_TRUST_HTACCESS = true;

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -156,6 +156,12 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - **Flags**: a comment or testimony is hidden once flag weight ≥ 3 (`flag {engagement_id, reason: spam|abuse|off_topic|false}`, not your own).
   - `vote {engagement_id, value}` agrees with a translation or other date (1 point once, kind `vote`, cap 20/day). `proposals {event_id}` lists them with `support`, `needed`, `my_vote`, `mine`, `shown`. The event payload adds `translations {lang: {title, summary}}` and `alt_dates [{date, sources, support}]`, and the event's `updated_at` moves whenever its status or these change.
   - Ledger rows of a vote point at the voted-on engagement, so per-engagement point sums must filter `l.user_id = g.user_id`.
+- **Admin pages** (`tools/admin/jadavil*.php`, logic in `_jadavil_admin.php`, look in `_jadavil_admin_layout.php`; migration 7 `jdv_admin_log`). Open `horizons/admin/jadavil.php`, behind the existing admin `.htaccess` password.
+  - **Overview**: counts plus the recent admin actions. **Seed queue**: the candidates still `new` (filters by kind, day, place, confidence, title). Publish (pending), publish as verified, reject, or add a place by hand. **Reports**: comments/testimonies with open flags, or hidden ones; restore (clears the flags), hide, or hide + take the points back. **Events**: disputed, votes both ways, overridden, or find by id/title; set an override (verified / disputed / pending / removed) with a note, or clear it. **Readers**: find by id, email, name or alias; points by kind, weight, recent engagements; reverse selected engagements as spam.
+  - Every change is written to `jdv_admin_log` (the Basic-auth user as actor). Forms carry a CSRF token (session key `jdv_csrf`, separate from Lisanish admin) and use post/redirect/get.
+  - The pages **refuse to run (403) unless PHP sees the Basic-auth user** (`PHP_AUTH_USER` / `REMOTE_USER`). On hosts where PHP cannot see it, `$JADAVIL_ADMIN_TRUST_HTACCESS = true` in `db_config.php`, only after the password prompt is confirmed working.
+  - **Clawback** is a negative ledger row (reason `clawback`, unique per engagement, so it can't be taken twice) and lowers `jdv_profiles.points`. Hidden engagements stop counting in stats and in the rules.
+  - Removing an event via override makes it a tombstone; clearing the override (or setting another status) brings it back, and the rules decide again.
 - **`myContributions {kind?, limit ≤ 100, before_id?}`** (bearer): the caller's engagements newest first, each with `event {id, title, year, category, available}` and its `points`, plus `totals` per kind `{count, points, today, cap}` and the user row. An event the caller can no longer see (removed, gated) keeps the row with `title: null, available: false`, so gated text never leaks through the history.
 - **`leaderboard {period: week|month|all, kind, limit ≤ 100}`** (`_jadavil_leaderboard.php`): sums `jdv_points_ledger` from the period start (weeks start Monday 00:00 UTC; all-time + all kinds reads `jdv_profiles.points`), skipping hidden readers and zero totals. Rows `{rank, name, points, total, me?}` never carry user ids. The top list is cached in `jdv_leaderboard_cache` (migration 5) for `$JADAVIL_LEADERBOARD_TTL` seconds (default 600; a new week/month starts a fresh window). `me {rank, points, visible, in_top}` is always computed live.
 - **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
@@ -229,6 +235,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `tools/admin/_jadavil_db.php`, `_jadavil_calendar.php`, `_jadavil_candidates.php`, `_jadavil_events.php`: server helpers and op logic. `db_config.example.php` is the config template.
 - `tools/jadavil_migrations.sql`: MySQL schema (`jdv_seed_candidates`, `jdv_events`/`places`/`people`/`event_people`/`sources`, plus `users`/`auth_tokens` if they are missing).
 - `tools/server_tests/`: PHP calendar test + API integration test.
+- `tools/admin/jadavil*.php`, `_jadavil_admin.php`, `_jadavil_admin_layout.php`: the admin pages.
 - `tools/admin/.htaccess`: Basic-auth guard for the PHP admin pages; denies `_*.php` and `db_config.php`.
 - `docs/plan.md`: the approved roadmap (data model, ops, timeline LOD, seed and parser pipelines).
 
