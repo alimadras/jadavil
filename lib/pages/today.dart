@@ -10,11 +10,21 @@ import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/event_card.dart';
+import 'package:jadavil/widgets/hijri_date_picker.dart';
+import 'package:jadavil/widgets/quick_engage.dart';
 
 /// "This day in history": the day's dual date, the Western/Hijri basis
-/// toggle, day stepping, category filter and the event cards. Cards come
-/// from the local cache at once and from the server when the cache is
-/// missing or stale (see [SyncService.loadDay]); pull to force a refresh.
+/// toggle, day stepping, a date picker (Gregorian or Hijri), category
+/// filter and the cards. Cards come from the local cache at once and from
+/// the server when the cache is missing or stale (see
+/// [SyncService.loadDay]); pull to force a refresh.
+///
+/// The default view is a **deck**: one card at a time with the call to
+/// action under it (relevant to me / not for me, plus translate, I was
+/// there, not true, other date). Marking moves on to the next unmarked
+/// card; a progress bar counts the day's marks. The list view shows the
+/// whole day at once. Everything else (comments, sources, stars) is on the
+/// event page.
 class Today extends StatefulWidget {
   const Today({super.key, this.section});
 
@@ -32,6 +42,12 @@ class _TodayState extends State<Today> {
   EventCategory? _filter;
 
   List<HistEvent> _events = const [];
+
+  /// The reader's relevance mark per event id (from the local `mine` rows).
+  Map<int, int> _marks = const {};
+  bool _listView = false;
+  final _deck = PageController();
+  int _page = 0;
   bool _loading = true;
   String? _error;
   int _generation = 0;
@@ -53,6 +69,7 @@ class _TodayState extends State<Today> {
     _calendar.removeListener(_load);
     _basis.removeListener(_load);
     DBHelper.instance.changes.removeListener(_requery);
+    _deck.dispose();
     super.dispose();
   }
 
@@ -81,11 +98,105 @@ class _TodayState extends State<Today> {
     final (m, d) = _monthDay;
     final res = await SyncService.instance.loadDay(_dayBasis, m, d, force: force);
     if (!mounted || gen != _generation) return;
+    final events = _inSection(res.events);
+    final marks = await _readMarks(events);
+    if (!mounted || gen != _generation) return;
     setState(() {
-      _events = _inSection(res.events);
+      _events = events;
+      _marks = marks;
       _error = res.error;
       _loading = false;
     });
+    _jumpToFirstUnmarked();
+  }
+
+  Future<Map<int, int>> _readMarks(List<HistEvent> events) async {
+    final out = <int, int>{};
+    for (final e in events) {
+      final m = (await DBHelper.instance.mine(e.id))['${e.id}:relevance:'];
+      final s = (m?['score'] as num?)?.toInt();
+      if (s != null) out[e.id] = s;
+    }
+    return out;
+  }
+
+  List<HistEvent> get _shown =>
+      _filter == null ? _events : _events.where((e) => e.category == _filter).toList();
+
+  void _jumpToFirstUnmarked() {
+    final shown = _shown;
+    final i = shown.indexWhere((e) => !_marks.containsKey(e.id));
+    _page = i < 0 ? 0 : i;
+    if (_deck.hasClients) _deck.jumpToPage(_page);
+  }
+
+  /// After a mark: the next unmarked card after this one (or before it),
+  /// else the "all marked" page at the end.
+  void _onMarked(HistEvent e, int score) {
+    setState(() => _marks = {..._marks, e.id: score});
+    final shown = _shown;
+    final here = shown.indexWhere((x) => x.id == e.id);
+    var next = -1;
+    for (var k = 1; k <= shown.length; k++) {
+      final j = (here + k) % shown.length;
+      if (!_marks.containsKey(shown[j].id)) {
+        next = j;
+        break;
+      }
+    }
+    final target = next < 0 ? shown.length : next;
+    if (_deck.hasClients) {
+      _deck.animateToPage(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(title: Text('Go to a date', style: TextStyle(fontWeight: FontWeight.w700))),
+          ListTile(
+            key: const ValueKey('pick_gregorian'),
+            leading: const Icon(Icons.calendar_month_outlined),
+            title: const Text('Gregorian date'),
+            onTap: () => Navigator.pop(c, 'western'),
+          ),
+          ListTile(
+            key: const ValueKey('pick_hijri'),
+            leading: const Icon(Icons.nightlight_outlined),
+            title: const Text('Hijri date'),
+            onTap: () => Navigator.pop(c, 'hijri'),
+          ),
+        ]),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    int? jdn;
+    if (choice == 'western') {
+      final w = jdnToWestern(_jdn);
+      final initial = DateTime(w.year.clamp(1600, 2200), w.month, w.day.clamp(1, 28));
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: initial,
+        firstDate: DateTime(1600),
+        lastDate: DateTime(2200, 12, 31),
+        helpText: 'Events on this day, in every year',
+      );
+      if (picked != null) jdn = jdnOfDateTime(picked);
+    } else {
+      final h = _calendar.value.fromJdn(_jdn);
+      final picked = await showHijriDatePicker(context, calendar: _calendar.value, initial: h);
+      if (picked != null) jdn = _calendar.value.toJdn(picked.year, picked.month, picked.day);
+    }
+    if (jdn == null || !mounted) return;
+    _offset = jdn - jdnOfDateTime(DateTime.now());
+    final basis = choice == 'hijri' ? TodayBasis.hijri : TodayBasis.western;
+    if (_basis.value != basis) {
+      await CalendarService.instance.setTodayBasis(basis); // reloads through the listener
+    } else {
+      _load();
+    }
   }
 
   /// Cache changed underneath (sync): re-read without touching the network.
@@ -93,9 +204,13 @@ class _TodayState extends State<Today> {
     if (_loading) return;
     final gen = _generation;
     final (m, d) = _monthDay;
-    final events = await DBHelper.instance.eventsOnDay(_dayBasis, m, d);
+    final events = _inSection(await DBHelper.instance.eventsOnDay(_dayBasis, m, d));
+    final marks = await _readMarks(events);
     if (!mounted || gen != _generation) return;
-    setState(() => _events = _inSection(events));
+    setState(() {
+      _events = events;
+      _marks = marks;
+    });
   }
 
   List<HistEvent> _inSection(List<HistEvent> events) => widget.section == null
@@ -109,106 +224,256 @@ class _TodayState extends State<Today> {
 
   @override
   Widget build(BuildContext context) {
-    final shown = _filter == null
-        ? _events
-        : _events.where((e) => e.category == _filter).toList();
+    final shown = _shown;
     final counts = <EventCategory, int>{};
     for (final e in _events) {
       counts[e.category] = (counts[e.category] ?? 0) + 1;
     }
+    final marked = shown.where((e) => _marks.containsKey(e.id)).length;
 
-    return RefreshIndicator(
-      onRefresh: () => _load(force: true),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                tooltip: 'Previous day',
-                icon: const Icon(Icons.chevron_left),
-                onPressed: () => _step(-1),
-              ),
-              Flexible(child: DateBadge(jdn: _jdn, large: true)),
-              IconButton(
-                tooltip: 'Next day',
-                icon: const Icon(Icons.chevron_right),
-                onPressed: () => _step(1),
-              ),
-            ],
-          ),
-          if (_offset != 0)
-            Center(
-              child: TextButton.icon(
-                onPressed: () {
-                  _offset = 0;
-                  _load();
-                },
-                icon: const Icon(Icons.today, size: 18),
-                label: const Text('Back to today'),
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+          child: Row(children: [
+            IconButton(
+              tooltip: 'Previous day',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.chevron_left),
+              onPressed: () => _step(-1),
             ),
-          const SizedBox(height: 12),
-          ValueListenableBuilder<TodayBasis>(
-            valueListenable: _basis,
-            builder: (context, basis, _) => Center(
-              child: SegmentedButton<TodayBasis>(
+            Expanded(child: Center(child: DateBadge(jdn: _jdn))),
+            IconButton(
+              tooltip: 'Next day',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.chevron_right),
+              onPressed: () => _step(1),
+            ),
+            IconButton(
+              key: const ValueKey('today_pick_date'),
+              tooltip: 'Go to a date',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.event_outlined),
+              onPressed: _pickDate,
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(children: [
+            ValueListenableBuilder<TodayBasis>(
+              valueListenable: _basis,
+              builder: (context, basis, _) => SegmentedButton<TodayBasis>(
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity(horizontal: -3, vertical: -3),
+                  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+                ),
+                showSelectedIcon: false,
                 segments: const [
-                  ButtonSegment(value: TodayBasis.western, label: Text('Gregorian day')),
-                  ButtonSegment(value: TodayBasis.hijri, label: Text('Hijri day')),
+                  ButtonSegment(value: TodayBasis.western, label: Text('Gregorian')),
+                  ButtonSegment(value: TodayBasis.hijri, label: Text('Hijri')),
                 ],
                 selected: {basis},
                 onSelectionChanged: (s) => CalendarService.instance.setTodayBasis(s.first),
               ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Center(child: _DayCaption(basis: _dayBasis, monthDay: _monthDay)),
-          const SizedBox(height: 12),
-          if (_events.isNotEmpty)
-            SingleChildScrollView(
+            const SizedBox(width: 8),
+            Expanded(child: _DayCaption(basis: _dayBasis, monthDay: _monthDay)),
+            if (_offset != 0)
+              IconButton(
+                tooltip: 'Back to today',
+                visualDensity: VisualDensity.compact,
+                onPressed: () {
+                  _offset = 0;
+                  _load();
+                },
+                icon: const Icon(Icons.today, size: 20),
+              ),
+            IconButton(
+              key: ValueKey(_listView ? 'today_view_deck' : 'today_view_list'),
+              tooltip: _listView ? 'One card at a time' : 'Show all as a list',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() {
+                _listView = !_listView;
+                if (!_listView) WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFirstUnmarked());
+              }),
+              icon: Icon(_listView ? Icons.style_outlined : Icons.view_agenda_outlined, size: 20),
+            ),
+          ]),
+        ),
+        if (_events.isNotEmpty)
+          SizedBox(
+            height: 40,
+            child: ListView(
               scrollDirection: Axis.horizontal,
-              child: Row(children: [
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
                 _filterChip(null, 'All', _events.length),
                 for (final c in EventCategory.values)
                   if ((counts[c] ?? 0) > 0) _filterChip(c, '${c.label}s', counts[c]!),
-              ]),
+              ],
             ),
-          if (_error != null && _events.isNotEmpty) const _OfflineBanner(),
-          const SizedBox(height: 8),
-          if (_loading && _events.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_events.isEmpty)
-            _EmptyCard(error: _error, onRetry: () => _load(force: true))
-          else
-            for (final e in shown)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: EventCard(
-                  event: e,
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => EventDetailPage(event: e),
-                  )),
+          ),
+        if (_events.isNotEmpty && !_listView)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+            child: Row(children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    key: const ValueKey('today_progress'),
+                    value: shown.isEmpty ? 0 : marked / shown.length,
+                    minHeight: 6,
+                    backgroundColor: AppColors.divider,
+                    color: AppColors.accent,
+                  ),
                 ),
               ),
+              const SizedBox(width: 10),
+              Text('$marked of ${shown.length} marked',
+                  key: const ValueKey('today_marked'),
+                  style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
+            ]),
+          ),
+        if (_error != null && _events.isNotEmpty) const _OfflineBanner(),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _load(force: true),
+            child: _body(shown, marked),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _body(List<HistEvent> shown, int marked) {
+    if (_events.isEmpty || shown.isEmpty) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          if (_loading && _events.isEmpty)
+            const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
+          else
+            _EmptyCard(error: _error, onRetry: () => _load(force: true)),
         ],
-      ),
+      );
+    }
+    void open(HistEvent e) =>
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => EventDetailPage(event: e)));
+    if (_listView) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
+        children: [
+          for (final e in shown)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: EventCard(event: e, compact: true, onTap: () => open(e)),
+            ),
+        ],
+      );
+    }
+    return PageView.builder(
+      key: const ValueKey('today_deck'),
+      controller: _deck,
+      itemCount: shown.length + 1,
+      onPageChanged: (i) => setState(() => _page = i),
+      itemBuilder: (context, i) {
+        if (i == shown.length) {
+          return _DeckEnd(
+            marked: marked,
+            total: shown.length,
+            onRestart: () => _deck.animateToPage(0, duration: const Duration(milliseconds: 280), curve: Curves.easeOut),
+          );
+        }
+        final e = shown[i];
+        return SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            EventCard(
+              key: ValueKey('deck_card_${e.id}'),
+              event: e,
+              compact: true,
+              onTap: () => open(e),
+              footer: QuickEngage(event: e, onMarked: (s) => _onMarked(e, s)),
+            ),
+            Row(children: [
+              Text('${i + 1} / ${shown.length}', style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
+              const Spacer(),
+              TextButton.icon(
+                key: ValueKey('deck_details_${e.id}'),
+                onPressed: () => open(e),
+                icon: const Icon(Icons.forum_outlined, size: 16),
+                label: const Text('Details, sources & comments', style: TextStyle(fontSize: 12.5)),
+              ),
+            ]),
+            if (_page == i && i + 1 < shown.length)
+              const Center(
+                child: Text('Swipe for the next card ›',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.onSurfaceMuted)),
+              ),
+          ]),
+        );
+      },
     );
   }
 
   Widget _filterChip(EventCategory? c, String label, int n) => Padding(
         padding: const EdgeInsets.only(right: 6),
         child: ChoiceChip(
-          label: Text('$label · $n'),
+          label: Text('$label · $n', style: const TextStyle(fontSize: 12)),
+          visualDensity: VisualDensity.compact,
           selected: _filter == c,
-          onSelected: (_) => setState(() => _filter = c),
+          onSelected: (_) => setState(() {
+            _filter = c;
+            WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFirstUnmarked());
+          }),
         ),
       );
+}
+
+/// The page after the last card.
+class _DeckEnd extends StatelessWidget {
+  const _DeckEnd({required this.marked, required this.total, required this.onRestart});
+  final int marked, total;
+  final VoidCallback onRestart;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = marked >= total;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(24),
+      children: [
+        Card(
+          key: const ValueKey('deck_end'),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(children: [
+              Icon(done ? Icons.task_alt : Icons.style_outlined, size: 40, color: AppColors.accent),
+              const SizedBox(height: 10),
+              Text(done ? 'All $total cards marked' : '$marked of $total marked',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
+              const SizedBox(height: 6),
+              Text(
+                done
+                    ? 'Thank you. Come back tomorrow for a new day of history.'
+                    : 'Some cards are still waiting for your mark.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: AppColors.onSurfaceMuted),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton(onPressed: onRestart, child: Text(done ? 'Look again' : 'Back to the first card')),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// "Events on 26 December" / "Events on 16 Zilqad al-Haraam".
@@ -223,7 +488,9 @@ class _DayCaption extends StatelessWidget {
     final name = basis == DayBasis.hijri ? kHijriMonths[m - 1] : kWesternMonths[m - 1];
     return Text(
       'Events on $d $name, in every year',
-      style: const TextStyle(fontSize: 13, color: AppColors.onSurfaceMuted),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 11.5, color: AppColors.onSurfaceMuted),
     );
   }
 }
@@ -233,8 +500,8 @@ class _OfflineBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(top: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(
           color: AppColors.warningBg,
           borderRadius: BorderRadius.circular(8),

@@ -57,6 +57,15 @@ void main() {
 
   Widget app() => MaterialApp(theme: buildAppTheme(), home: const Scaffold(body: Today()));
 
+  /// The whole day as a list (the deck shows one card at a time).
+  Future<void> toList(WidgetTester tester) async {
+    final b = find.byKey(const ValueKey('today_view_list'));
+    if (b.evaluate().isNotEmpty) {
+      await tester.tap(b);
+      await tester.pumpAndSettle();
+    }
+  }
+
   /// A tall surface so every card of the fixture is built (ListView is lazy).
   void tall(WidgetTester tester) {
     tester.view.physicalSize = const Size(800, 4000);
@@ -69,6 +78,7 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
+    await toList(tester);
     expect(requests.single['op'], 'today');
     expect(requests.single['basis'], 'western');
     expect(requests.single['month'], DateTime.now().month);
@@ -93,6 +103,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
+    await toList(tester);
     expect(requests.length, 1);
     expect(find.text('1776'), findsOneWidget);
   });
@@ -101,6 +112,7 @@ void main() {
     tall(tester);
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
+    await toList(tester);
     await tester.tap(find.textContaining('Births · 1'));
     await tester.pumpAndSettle();
     expect(find.text('1776'), findsNothing);
@@ -135,6 +147,6 @@ void main() {
     await tester.pumpAndSettle();
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     expect(requests.last['day'], tomorrow.day);
-    expect(find.text('Back to today'), findsOneWidget);
+    expect(find.byTooltip('Back to today'), findsOneWidget);
   });
 }

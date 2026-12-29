@@ -2,7 +2,8 @@
 //
 // The visible range is cut into buckets on an absolute grid of power-of-two
 // day sizes, about one label wide. Each bucket shows its most relevant
-// event as a label and the next few as dots; the rest stay hidden until
+// events as labels (one above the axis and, with labelsPerBucket = 2, one
+// below) and the next few as dots; the rest stay hidden until
 // you zoom in. Buckets nest as you zoom (a bucket splits into two), so an
 // event never disappears by zooming in: it can only gain detail.
 
@@ -13,9 +14,12 @@ import 'package:jadavil/timeline/timeline_item.dart';
 enum NodeTier { label, dot }
 
 class LodNode {
-  const LodNode(this.item, this.tier, this.x, this.bucketLeft, this.bucketRight);
+  const LodNode(this.item, this.tier, this.x, this.bucketLeft, this.bucketRight, {this.slot = 0});
   final TimelineItem item;
   final NodeTier tier;
+
+  /// For labels: 0 = above the axis (the bucket's top event), 1 = below.
+  final int slot;
 
   /// Pixel position of the event's day.
   final double x;
@@ -42,6 +46,7 @@ List<LodNode> layoutLod(
   required double widthPx,
   double bucketPx = 120,
   int dotsPerBucket = 3,
+  int labelsPerBucket = 1,
 }) {
   final span = end - start;
   if (span <= 0 || widthPx <= 0) return const [];
@@ -58,10 +63,11 @@ List<LodNode> layoutLod(
     final list = buckets[k]!..sort(compareTimelineItems);
     final left = (k * size - start) * pxPerDay;
     final right = ((k + 1) * size - start) * pxPerDay;
-    for (var i = 0; i < list.length && i <= dotsPerBucket; i++) {
+    for (var i = 0; i < list.length && i < labelsPerBucket + dotsPerBucket; i++) {
       final it = list[i];
-      out.add(LodNode(it, i == 0 ? NodeTier.label : NodeTier.dot, (it.jdn + 0.5 - start) * pxPerDay,
-          left, right));
+      final label = i < labelsPerBucket;
+      out.add(LodNode(it, label ? NodeTier.label : NodeTier.dot, (it.jdn + 0.5 - start) * pxPerDay,
+          left, right, slot: label ? i : 0));
     }
   }
   return out;
