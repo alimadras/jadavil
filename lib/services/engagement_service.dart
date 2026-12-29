@@ -233,6 +233,19 @@ class EngagementService {
     );
   }
 
+  /// The reader's history (newest first), totals per kind and today's
+  /// points against each daily cap. The answer's user row refreshes points.
+  Future<Map<String, dynamic>> contributions({EngageKind? kind, int? beforeId}) async {
+    final body = await SyncService.instance.call({
+      'op': 'myContributions',
+      'limit': 50,
+      if (kind != null) 'kind': kind.wire,
+      if (beforeId != null) 'before_id': beforeId,
+    });
+    if (body['user'] is Map) await AuthService.instance.applyServerUser(body['user']);
+    return body;
+  }
+
   /// Sign-out: send what can be sent, then forget this reader's state.
   Future<void> forgetReader() async {
     await drain();

@@ -855,6 +855,44 @@ class ApiTest(unittest.TestCase):
         disc = self.call({"op": "discussion", "event_id": ev, "limit": 1})[1]["items"][0]
         self.assertEqual(disc["author"], "Hidden P.")
 
+    # ---- my contributions ----
+
+    def test_50_my_contributions(self):
+        self.assertEqual(self.call({"op": "myContributions"}, token=None)[0], 401)
+        self.sql("DELETE FROM jdv_points_ledger WHERE user_id = 12; DELETE FROM jdv_engagements WHERE user_id = 12;"
+                 "UPDATE jdv_profiles SET points = 0 WHERE user_id = 12;")
+        old = self.visible_event("category='event' AND date_year < 1900")
+        other = self.visible_event(f"category='event' AND date_year < 1900 AND id <> {old}")
+        tok = self.HIDDEN_TOKEN
+        self.engage([{"event_id": old, "kind": "relevance", "score": 5},
+                     {"event_id": old, "kind": "verdict", "value": True, "source": {"title": "Book"}},
+                     {"client_id": "mc-comment-1", "event_id": other, "kind": "comment", "text": "Interesting"}],
+                    token=tok)
+        status, b = self.call({"op": "myContributions", "limit": 2}, token=tok)
+        self.assertEqual(status, 200, b)
+        self.assertEqual([i["kind"] for i in b["items"]], ["comment", "verdict"])
+        self.assertTrue(b["more"])
+        self.assertEqual(b["items"][0]["event"]["id"], other)
+        self.assertTrue(b["items"][0]["event"]["available"])
+        self.assertEqual((b["items"][1]["points"], b["items"][1]["value"]), (5, True))
+        rest = self.call({"op": "myContributions", "before_id": b["items"][-1]["id"]}, token=tok)[1]
+        self.assertEqual([i["kind"] for i in rest["items"]], ["relevance"])
+        self.assertFalse(rest["more"])
+        t = b["totals"]
+        self.assertEqual((t["verdict"]["count"], t["verdict"]["points"], t["verdict"]["today"]), (1, 5, 5))
+        self.assertEqual((t["comment"]["points"], t["comment"]["cap"]), (2, 20))
+        self.assertEqual(b["user"]["points"], 1 + 5 + 2)
+        only = self.call({"op": "myContributions", "kind": "relevance"}, token=tok)[1]["items"]
+        self.assertEqual([i["kind"] for i in only], ["relevance"])
+        self.assertEqual(self.call({"op": "myContributions", "kind": "x"}, token=tok)[0], 400)
+        # A gated event keeps the row but hides its title.
+        self.sql(f"UPDATE jdv_events SET section='fatimid' WHERE id={other}")
+        try:
+            gated = self.call({"op": "myContributions", "kind": "comment"}, token=tok)[1]["items"][0]
+            self.assertEqual((gated["event"]["title"], gated["event"]["available"]), (None, False))
+        finally:
+            self.sql(f"UPDATE jdv_events SET section='general' WHERE id={other}")
+
 
 if __name__ == "__main__":
     unittest.main()
