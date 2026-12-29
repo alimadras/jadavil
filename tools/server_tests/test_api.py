@@ -15,7 +15,10 @@ Run: python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'
 from __future__ import annotations
 
 import copy
+import http.server
 import json
+import threading
+import urllib.parse
 import os
 import shutil
 import socket
@@ -65,6 +68,68 @@ echo json_encode($last);
 """
 
 
+APPLE_KEYS_PHP = r"""<?php
+// Mint a throwaway RSA key, its JWKS, and Apple-shaped identity tokens.
+$k = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+$d = openssl_pkey_get_details($k)['rsa'];
+$b64 = function ($s) { return rtrim(strtr(base64_encode($s), '+/', '-_'), '='); };
+$jwt = function (array $claims, string $kid = 'k1') use ($k, $b64) {
+    $h = $b64(json_encode(['alg' => 'RS256', 'kid' => $kid]));
+    $p = $b64(json_encode($claims));
+    openssl_sign("$h.$p", $sig, $k, OPENSSL_ALGO_SHA256);
+    return "$h.$p." . $b64($sig);
+};
+$base = ['iss' => 'https://appleid.apple.com', 'aud' => 'com.musaaid.jadavil',
+         'sub' => '001234.apple', 'email' => 'a@privaterelay.example', 'exp' => time() + 600];
+$good = $jwt($base);
+$parts = explode('.', $good);
+echo json_encode([
+    'jwks' => ['keys' => [['kty' => 'RSA', 'kid' => 'k1', 'alg' => 'RS256',
+                           'n' => $b64($d['n']), 'e' => $b64($d['e'])]]],
+    'good' => $good,
+    'wrong_aud' => $jwt(['aud' => 'com.other.app'] + $base),
+    'expired' => $jwt(['exp' => time() - 10] + $base),
+    'unknown_kid' => $jwt($base, 'k9'),
+    'tampered' => $parts[0] . '.' . $b64(json_encode(['sub' => 'someone-else'] + $base)) . '.' . $parts[2],
+]);
+"""
+
+# Google tokeninfo stand-in: token -> claims.
+GOOGLE_TOKENS = {
+    "g-good": {"sub": "g-100", "aud": "web-client", "iss": "https://accounts.google.com",
+               "email": "reader@example.com", "name": "Reader One"},
+    "g-wrong-aud": {"sub": "g-100", "aud": "someone-else", "iss": "accounts.google.com"},
+    "g-expired": {"sub": "g-100", "aud": "web-client", "iss": "accounts.google.com", "exp": "1"},
+}
+
+
+class FakeIdp(http.server.BaseHTTPRequestHandler):
+    jwks: dict = {}
+
+    def do_GET(self):  # noqa: N802
+        u = urllib.parse.urlparse(self.path)
+        if u.path == "/jwks":
+            body, code = self.jwks, 200
+        else:
+            tok = urllib.parse.parse_qs(u.query).get("id_token", [""])[0]
+            claims = GOOGLE_TOKENS.get(tok)
+            if claims is None:
+                body, code = {"error": "invalid_token"}, 400
+            else:
+                body = dict(claims)
+                body.setdefault("exp", str(int(time.time()) + 600))
+                code = 200
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
 def php_str(v: str) -> str:
     return "'" + v.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
@@ -85,6 +150,13 @@ class ApiTest(unittest.TestCase):
         shutil.copy(TOOLS / "jadavil_api.php", cls.root)
         for f in (TOOLS / "admin").glob("_jadavil_*.php"):
             shutil.copy(f, cls.root / "admin")
+        apple = subprocess.run(["php", "-r", APPLE_KEYS_PHP[len("<?php"):]],
+                               capture_output=True, text=True, check=True)
+        cls.apple = json.loads(apple.stdout)
+        FakeIdp.jwks = cls.apple["jwks"]
+        cls.idp = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeIdp)
+        threading.Thread(target=cls.idp.serve_forever, daemon=True).start()
+        idp = f"http://127.0.0.1:{cls.idp.server_address[1]}"
         (cls.root / "admin" / "db_config.php").write_text(
             "<?php\n"
             f"$DB_HOST = {php_str(DB['host'])};\n$DB_USER = {php_str(DB['user'])};\n"
@@ -94,7 +166,11 @@ class ApiTest(unittest.TestCase):
             + f"$JADAVIL_API_KEY = {php_str(API_KEY)};\n"
             f"$JADAVIL_SEED_TOKEN = {php_str(SEED_TOKEN)};\n"
             "$JADAVIL_ADMIN_USER_IDS = [1];\n"
-            "$JADAVIL_REFRESH_LAG = 0;\n")
+            "$JADAVIL_REFRESH_LAG = 0;\n"
+            "$JADAVIL_GOOGLE_OAUTH_CLIENT_IDS = ['web-client'];\n"
+            "$JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];\n"
+            f"$JADAVIL_GOOGLE_TOKENINFO_URL = {php_str(idp + '/tokeninfo')};\n"
+            f"$JADAVIL_APPLE_JWKS_URL = {php_str(idp + '/jwks')};\n")
         (cls.root / "sql.php").write_text(SQL_HELPER)
 
         # Fresh database + schema (twice: the migration must be re-runnable).
@@ -133,6 +209,8 @@ class ApiTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
+        if getattr(cls, "idp", None):
+            cls.idp.shutdown()
         server = getattr(cls, "server", None)
         if server:
             server.terminate()
@@ -472,6 +550,66 @@ class ApiTest(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+    # ---- sign-in ----
+
+    def test_20_google_sign_in_me_profile_sign_out(self):
+        status, body = self.call({"op": "authGoogle", "idToken": "g-good"}, token=None)
+        self.assertEqual(status, 200, body)
+        token, user = body["token"], body["user"]
+        self.assertEqual(len(token), 64)
+        self.assertEqual((user["email"], user["display_name"], user["points"], user["fatimid_access"]),
+                         ("reader@example.com", "Reader One", 0, "none"))
+        self.assertTrue(user["has_google"] and not user["has_apple"])
+        self.assertNotIn("google_sub", user)
+        # Same Google account again: same user, a second token.
+        again = self.call({"op": "authGoogle", "idToken": "g-good"}, token=None)[1]
+        self.assertEqual(again["user"]["id"], user["id"])
+        self.assertNotEqual(again["token"], token)
+        # me works with either header (msbhorizons strips Authorization).
+        for header in ("authorization", "x-auth-token"):
+            status, me = self.call({"op": "me"}, token=token, token_header=header)
+            self.assertEqual((status, me["user"]["id"]), (200, user["id"]))
+        self.assertEqual(self.call({"op": "me"}, token=None)[0], 401)
+        # Profile.
+        status, upd = self.call({"op": "updateProfile", "alias": "  Kaatib   of  Surat ",
+                                 "leaderboard_visible": False}, token=token)
+        self.assertEqual(status, 200, upd)
+        self.assertEqual((upd["user"]["alias"], upd["user"]["leaderboard_visible"], upd["user"]["rank"]),
+                         ("Kaatib of Surat", False, None))
+        for bad in ("x", "a" * 41, "<b>hi</b>", 5):
+            self.assertEqual(self.call({"op": "updateProfile", "alias": bad}, token=token)[0], 400, bad)
+        self.assertIsNone(self.call({"op": "updateProfile", "alias": ""}, token=token)[1]["user"]["alias"])
+        vis = self.call({"op": "updateProfile", "leaderboard_visible": True}, token=token)[1]["user"]
+        self.assertEqual(vis["rank"], 1)
+        # Sign out revokes only this token.
+        self.assertEqual(self.call({"op": "signOut"}, token=token)[0], 200)
+        self.assertEqual(self.call({"op": "me"}, token=token)[0], 401)
+        self.assertEqual(self.call({"op": "me"}, token=again["token"])[0], 200)
+
+    def test_21_google_rejections(self):
+        for tok, err in (("g-wrong-aud", "google_verify_aud"), ("g-expired", "google_verify_expired"),
+                         ("nope", "google_verify_shape")):
+            status, body = self.call({"op": "authGoogle", "idToken": tok}, token=None)
+            self.assertEqual((status, body["error"]), (401, err), tok)
+        self.assertEqual(self.call({"op": "authGoogle", "idToken": ""}, token=None)[0], 400)
+
+    def test_22_apple_sign_in(self):
+        status, body = self.call({"op": "authApple", "idToken": self.apple["good"], "name": "Apple Person"},
+                                 token=None)
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["user"]["has_apple"])
+        self.assertEqual(body["user"]["display_name"], "Apple Person")
+        # Apple omits the name after the first sign-in: keep the stored one.
+        again = self.call({"op": "authApple", "idToken": self.apple["good"]}, token=None)[1]
+        self.assertEqual((again["user"]["id"], again["user"]["display_name"]),
+                         (body["user"]["id"], "Apple Person"))
+        for key, err in (("wrong_aud", "apple_verify_aud"), ("expired", "apple_verify_expired"),
+                         ("tampered", "apple_verify_sig"), ("unknown_kid", "apple_verify_kid")):
+            status, b = self.call({"op": "authApple", "idToken": self.apple[key]}, token=None)
+            self.assertEqual((status, b["error"]), (401, err), key)
+        self.assertEqual(self.call({"op": "authApple", "idToken": "a.b"}, token=None)[1]["error"],
+                         "apple_verify_shape")
 
 
 if __name__ == "__main__":

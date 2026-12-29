@@ -176,11 +176,25 @@ class SyncService {
     }
   }
 
-  Future<Map<String, dynamic>> _post(Map<String, Object?> body) async {
+  /// Returns the signed-in user's token, or null. Set by [AuthService] so
+  /// every op carries it (read ops widen to gated sections in Phase 8).
+  String? Function() tokenProvider = () => null;
+
+  /// One API op. Auth ops go through here too, so all HTTP stays in this
+  /// class. Throws [ApiException] on a non-200 / `ok:false` answer.
+  Future<Map<String, dynamic>> call(Map<String, Object?> body, {String? token}) =>
+      _post(body, token: token);
+
+  Future<Map<String, dynamic>> _post(Map<String, Object?> body, {String? token}) async {
+    final t = token ?? tokenProvider();
+    final headers = {'Content-Type': 'application/json', 'X-Api-Key': _key};
+    if (t != null && t.isNotEmpty) {
+      // msbhorizons strips Authorization before PHP; X-Auth-Token gets through.
+      headers['Authorization'] = 'Bearer $t';
+      headers['X-Auth-Token'] = t;
+    }
     final res = await client
-        .post(Uri.parse(apiUrl),
-            headers: {'Content-Type': 'application/json', 'X-Api-Key': _key},
-            body: jsonEncode(body))
+        .post(Uri.parse(apiUrl), headers: headers, body: jsonEncode(body))
         .timeout(_timeout);
     Map<String, dynamic>? json;
     try {

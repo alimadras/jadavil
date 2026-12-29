@@ -9,7 +9,8 @@
 -- prefixed `jdv_` so nothing collides with Lisanish tables.
 --
 -- Migration 2 (below) adds the published tables jdv_events, jdv_places,
--- jdv_people, jdv_event_people, jdv_sources. Later: engagements, points.
+-- jdv_people, jdv_event_people, jdv_sources. Migration 3 adds jdv_profiles.
+-- Later: engagements, points ledger.
 
 SET NAMES utf8mb4;
 
@@ -228,6 +229,25 @@ CREATE TABLE IF NOT EXISTS jdv_sources (
   chapter     VARCHAR(500) NULL,
   PRIMARY KEY (id),
   KEY idx_event (event_id, ord)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Migration 3: Jadavil profile per signed-in user (Phase 3).
+--
+-- users / auth_tokens are shared with Lisanish; everything Jadavil keeps
+-- about a person lives here, created on first Jadavil sign-in. Points are
+-- written by the server only (engagement ops), never by the client.
+
+CREATE TABLE IF NOT EXISTS jdv_profiles (
+  user_id             INT UNSIGNED NOT NULL,
+  alias               VARCHAR(40)  NULL,                -- public name on the leaderboard
+  leaderboard_visible TINYINT      NOT NULL DEFAULT 1,
+  points              INT          NOT NULL DEFAULT 0,
+  fatimid_access      VARCHAR(12)  NOT NULL DEFAULT 'none',  -- none | pending | approved | rejected
+  created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id),
+  KEY idx_points (leaderboard_visible, points)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Sanity checks after running:

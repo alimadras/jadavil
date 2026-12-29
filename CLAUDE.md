@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in (✅), engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -16,13 +16,21 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
 
 ### Boot (`lib/main.dart`)
-`async` main: `CalendarService.instance.load()`, then an unawaited `SyncService.instance.hydrate()` (refreshes cached days), then it reads `onboarding_completed_v1` from SharedPreferences to choose between `Onboarding` and `Shell`. Phase 3 adds `AuthService.load()`.
+`async` main: `CalendarService.instance.load()`, `AuthService.instance.load()` (restores the session from prefs; its `me` refresh is unawaited), then an unawaited `SyncService.instance.hydrate()` (refreshes cached days), then it reads `onboarding_completed_v1` from SharedPreferences to choose between `Onboarding` and `Shell`.
+
+### Sign-in (`lib/services/auth_service.dart`, `lib/pages/sign_in.dart`, `lib/pages/account.dart`)
+- Google / Apple, the Lisanish flow and the **same server `users` / `auth_tokens`**, so one account covers both apps. Setup: `docs/oauth_setup.md`. Browsing needs no account; signing in is what earns points.
+- `AuthService` keeps state only: **its requests go through `SyncService.call`**. It sets `SyncService.tokenProvider`, so every op sends the token in **both** `Authorization: Bearer` and `X-Auth-Token` (msbhorizons strips the first).
+- Persisted: `auth_token_v1` and the last user row `auth_user_v1`, so an offline boot stays signed in. **Only a 401 from `me` signs out**; network errors keep the session.
+- `AuthUser` carries `points`, `rank` (null when hidden), `alias`, `leaderboardVisible`, `fatimidAccess`; `publicName` = alias, else name, else the email's local part. Never show provider subjects.
+- Drawer: the header shows the reader's name and points; the tile is **Sign in** or **Account** (alias, leaderboard visibility, sign out). Alias rules (`AccountPageRules`) mirror the server: 2–40 characters, no `<` `>` or control characters, '' clears it.
+- Tests set `AuthService.instance.googleIdTokenOverride` / `appleCredentialOverride` instead of the platform sheets, and call `resetForTest()`.
 
 ### Shell (`lib/pages/shell.dart`)
 - Scaffold and themed AppBar. The AppBar carries a Hijri date pill, which opens `CalendarSettingsPage`, and a `?` icon for the help sheet.
@@ -106,6 +114,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - Op logic lives in `admin/_jadavil_<area>.php`; candidates are in `_jadavil_candidates.php`.
   - `_jadavil_db.php` holds `db()`, `fetch_all`/`fetch_one`, `jdv_bind` and `jdv_is_list`.
   - Keep it **PHP 7.4 compatible**, because the host's version is unknown. CI tests 7.4 and 8.3.
+- **Sign-in ops** (`_jadavil_auth.php`): `authGoogle {idToken}` checks the token with Google's tokeninfo (`aud` in `$JADAVIL_GOOGLE_OAUTH_CLIENT_IDS`, falling back to Lisanish's `$GOOGLE_OAUTH_CLIENT_IDS`; `iss`; `exp`). `authApple {idToken, name?}` verifies the RS256 JWT against Apple's JWKS (cached a day in the temp dir, refetched on an unknown `kid`), with `aud` in `$JADAVIL_APPLE_OAUTH_CLIENT_IDS`. Both upsert `users` on `google_sub`/`apple_sub` (a later Apple sign-in without a name keeps the stored one), create the `jdv_profiles` row (migration 3: alias, leaderboard_visible, points, fatimid_access) and return `{token, user}`. `me`, `updateProfile {alias?, leaderboard_visible?}` and `signOut` (revokes only that token) need the bearer. `user` never includes provider subjects. Errors name the failed check (`google_verify_aud`, `apple_verify_sig`, ...). Tests run a local fake tokeninfo/JWKS server and mint real RS256 tokens (`$JADAVIL_GOOGLE_TOKENINFO_URL` / `$JADAVIL_APPLE_JWKS_URL` overrides).
 - **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
   - Each row is validated on its own. Bad rows come back in `rejected` with an error, and the rest of the batch still lands.
   - The server recomputes `jdn` and the Hijri date with `_jadavil_calendar.php`, the **third calendar twin**, tested against `calendar_vectors.json`. A row whose numbers disagree is rejected.
@@ -153,6 +162,9 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/widgets/event_card.dart`: `EventCard`, `YearTag`, `StatusChip`, `Pill`.
 - `lib/models/event.dart`: event payload model.
 - `lib/services/dbhelper.dart`, `lib/services/sync_service.dart`: local cache, HTTP.
+- `lib/services/auth_service.dart`, `lib/pages/sign_in.dart`, `lib/pages/account.dart`: sign-in state, sign-in page, account page.
+- `tools/admin/_jadavil_auth.php`: Google/Apple verification, users/tokens, `jdv_profiles`.
+- `docs/oauth_setup.md`: Google Cloud / Apple setup for sign-in.
 - `test/fixtures/today_12-26.json`: a real `today` answer from the PHP API (used by the model + Today tests).
 - `lib/pages/timeline.dart`: placeholder until Phase 5.
 - `lib/pages/calendar_settings.dart`: Hijri ±day adjustment with live preview.
