@@ -265,6 +265,8 @@ class FullYearRegressions(unittest.TestCase):
         self.assertEqual(wikidata._point("Point(190 10)"), (-170.0, 10.0), "folded into -180..180")
         self.assertIsNone(wikidata._point("Point(10 95)"))
         self.assertIsNone(wikidata._point("Point(abc def)"))
+        # An entity cached before (old parse, Mars longitude) is still no place.
+        self.assertIsNone(wikidata._as_place({"qid": "Q1", "lat": -1.95, "lng": 354.47, "types": []}, {}, None, "x"))
         # The feed: a page on Venus is skipped; the item falls back to its text.
         venus = {"title": "Venera_7", "normalizedtitle": "Venera 7", "description": "Soviet spacecraft",
                  "coordinates": {"lat": -5.0, "lon": 351.0, "globe": "venus"}}
