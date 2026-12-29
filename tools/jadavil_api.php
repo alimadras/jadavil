@@ -33,6 +33,7 @@
 //   leaderboard       -> top readers per period / kind (+ the caller's rank)
 //   proposals         -> everyone's translations + other dates, with support
 //   vote / flag       -> agree with a proposal / report a comment (bearer)
+//   latest            -> newest published events, newest first (before_id keyset)
 //   authGuest         -> guest account from a device secret; Google / Apple link it later
 //   search            -> words, person, place, source, year/month/day; in time order
 
@@ -443,6 +444,15 @@ try {
             'categories' => in_enum_list($body, 'categories', CANDIDATE_CATEGORIES),
             'limit' => in_int($body, 'limit', 1, TODAY_LIMIT_MAX, 200),
             'offset' => in_int($body, 'offset', 0, 1000000, 0),
+            'sections' => in_enum_list($body, 'sections', ['general', 'fatimid']),
+        ], current_user_row()));
+    }
+
+    case 'latest': {
+        ok(events_latest([
+            'limit' => in_int($body, 'limit', 1, 100, 50),
+            'before_id' => isset($body['before_id']) ? in_int($body, 'before_id', 1, PHP_INT_MAX) : null,
+            'categories' => in_enum_list($body, 'categories', CANDIDATE_CATEGORIES),
             'sections' => in_enum_list($body, 'sections', ['general', 'fatimid']),
         ], current_user_row()));
     }

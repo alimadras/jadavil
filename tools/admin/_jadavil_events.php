@@ -197,6 +197,37 @@ function events_today(array $q, ?array $user): array {
 }
 
 /**
+ * op latest: the newest published events, newest first (by id: events are
+ * numbered as they are published), with no date filter. Keyset on id.
+ * Gated sections are filtered like every read op.
+ */
+function events_latest(array $q, ?array $user): array {
+    $sections = jdv_sections_for($user, $q['sections'] ?? []);
+    $where = ["e.status IN (" . jdv_placeholders(count(EVENT_STATUSES_VISIBLE)) . ")",
+              "e.section IN (" . jdv_placeholders(count($sections)) . ")"];
+    $types = str_repeat('s', count(EVENT_STATUSES_VISIBLE) + count($sections));
+    $vals = array_merge(EVENT_STATUSES_VISIBLE, $sections);
+    if ($q['categories'] !== []) {
+        $where[] = 'e.category IN (' . jdv_placeholders(count($q['categories'])) . ')';
+        $types .= str_repeat('s', count($q['categories']));
+        $vals = array_merge($vals, $q['categories']);
+    }
+    if ($q['before_id'] !== null) {
+        $where[] = 'e.id < ?';
+        $types .= 'i';
+        $vals[] = $q['before_id'];
+    }
+    $limit = $q['limit'];
+    $stmt = db()->prepare(EVENT_SELECT . " WHERE " . implode(' AND ', $where) . " ORDER BY e.id DESC LIMIT ?");
+    jdv_bind($stmt, $types . 'i', array_merge($vals, [$limit + 1]));
+    $rows = fetch_all($stmt);
+    $more = count($rows) > $limit;
+    $rows = array_slice($rows, 0, $limit);
+    $last = $rows === [] ? null : (int)end($rows)['id'];
+    return ['events' => event_payloads($rows), 'more' => $more, 'before_id' => $more ? $last : null];
+}
+
+/**
  * A refresh cursor for "now" (minus the lag). A client that starts caching
  * from a `today` response stores this, so its first refresh only streams
  * changes made after that point instead of the whole table.

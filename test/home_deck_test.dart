@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:jadavil/pages/latest.dart';
 import 'package:jadavil/pages/today.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/calendar_service.dart';
@@ -63,6 +64,11 @@ void main() {
               },
           ];
           return ok({'total': events.length, 'cursor': 'c|0', 'events': events});
+        case 'latest':
+          final fresh = [
+            for (var i = 0; i < 4; i++) {...fixture[i], 'id': 9000 - i, 'title': 'Just added $i'},
+          ];
+          return ok({'events': fresh, 'more': false, 'before_id': null});
         case 'engage':
           return ok({
             'results': [
@@ -229,12 +235,33 @@ void main() {
     final total = fixture.length + extra.length;
     expect(find.text('0 of $total marked'), findsOneWidget, reason: 'no cap: the whole day');
     expect(find.byKey(const ValueKey('today_capped')), findsNothing);
-    expect(tester.widget<TopRelevantStrip>(find.byType(TopRelevantStrip)).events.length, 20,
-        reason: 'top 20 tiles');
+    final tiles = tester.widget<TopRelevantStrip>(find.byType(TopRelevantStrip)).events;
+    final here = current(tester);
+    final fatimidTiles = fatimidIds.where((id) => id != here).length;
+    expect(tiles.length, 20 + fatimidTiles, reason: 'every Fatimid event, then the top 20');
+    expect(tiles.take(fatimidTiles).every((e) => e.section == 'fatimid'), isTrue, reason: 'Fatimid first');
 
     await tester.tap(find.byKey(const ValueKey('today_fatimid_only')));
     await tester.pumpAndSettle();
     expect(find.text('0 of 2 marked'), findsOneWidget);
+  });
+
+  testWidgets('New in Jadavil tiles sit under the most relevant ones; See all opens the page', (tester) async {
+    await pumpDeck(tester);
+    final strip = find.byKey(const ValueKey('latest_strip'));
+    await tester.ensureVisible(strip);
+    await tester.pumpAndSettle();
+    expect(find.text('NEW IN JADAVIL'), findsOneWidget);
+    expect(find.byKey(const ValueKey('new_9000')), findsOneWidget);
+    expect(tester.getTopLeft(strip).dy, greaterThan(tester.getTopLeft(find.byKey(const ValueKey('top_relevant'))).dy),
+        reason: 'below the most relevant tiles');
+    expect(tester.getSize(find.byKey(const ValueKey('new_9000'))).height,
+        lessThan(tester.getSize(find.byKey(const ValueKey('top_relevant'))).height),
+        reason: 'smaller than the relevant tiles');
+    await tester.tap(find.byKey(const ValueKey('latest_see_all')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LatestPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('latest_card_9000')), findsOneWidget);
   });
 
   testWidgets('no Fatimid chip without access', (tester) async {

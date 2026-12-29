@@ -427,6 +427,48 @@ class DBHelper {
     return {for (final r in rows) r['okey'] as String};
   }
 
+  /// Every relevance mark the reader made (event id -> 1..5), for the
+  /// personal ranking.
+  Future<Map<int, int>> relevanceMarks() async {
+    final db = await _open();
+    final out = <int, int>{};
+    void take(int id, String payload) {
+      final s = ((jsonDecode(payload) as Map)['score'] as num?)?.toInt();
+      if (s != null) out[id] = s;
+    }
+
+    if (db == null) {
+      _memMine.forEach((id, rows) {
+        final p = rows['$id:relevance:'];
+        if (p != null) take(id, p);
+      });
+    } else {
+      final rows = await db.query('mine', where: 'okey LIKE ?', whereArgs: ['%:relevance:']);
+      for (final r in rows) {
+        take(r['event_id'] as int, r['payload'] as String);
+      }
+    }
+    return out;
+  }
+
+  /// Cached events with these ids (missing ones are skipped).
+  Future<List<HistEvent>> eventsByIds(Iterable<int> ids) async {
+    final list = ids.toList();
+    if (list.isEmpty) return const [];
+    final db = await _open();
+    if (db == null) {
+      return [for (final id in list) if (_memEvents[id] != null) _decode(_memEvents[id]!)];
+    }
+    final out = <HistEvent>[];
+    for (var i = 0; i < list.length; i += 500) {
+      final chunk = list.sublist(i, i + 500 > list.length ? list.length : i + 500);
+      final rows = await db.query('events',
+          columns: ['payload'], where: 'id IN (${List.filled(chunk.length, '?').join(',')})', whereArgs: chunk);
+      out.addAll(rows.map(_decode));
+    }
+    return out;
+  }
+
   /// The reader's own engagements on an event, keyed by okey.
   Future<Map<String, Map<String, dynamic>>> mine(int eventId) async {
     final db = await _open();

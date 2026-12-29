@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/calendar/hijri.dart';
+import 'package:jadavil/pages/latest.dart';
 import 'package:jadavil/pages/search.dart';
 import 'package:jadavil/pages/about.dart';
 import 'package:jadavil/pages/account.dart';
@@ -88,6 +89,13 @@ class _ShellState extends State<Shell> {
                 label: 'Today',
                 selected: _index == 0,
                 onTap: () => _go(0),
+              ),
+              _NavTile(
+                key: const ValueKey('nav_latest'),
+                icon: Icons.fiber_new_outlined,
+                label: 'Latest entries',
+                selected: false,
+                onTap: () => _openPage(const LatestPage()),
               ),
               _NavTile(
                 icon: Icons.timeline,

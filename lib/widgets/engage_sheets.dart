@@ -281,6 +281,7 @@ class _AltDateFormState extends State<_AltDateForm> {
 
 /// Languages offered for translation. Codes are what the server stores.
 const kTranslationLanguages = <String, String>{
+  'lsd': 'Lisaan ud Dawat',
   'ur': 'Urdu',
   'ar': 'Arabic',
   'gu': 'Gujarati',
@@ -295,9 +296,9 @@ const kTranslationLanguages = <String, String>{
   'de': 'German',
 };
 
-const _rtl = {'ur', 'ar', 'fa'};
+const _rtl = {'lsd', 'ur', 'ar', 'fa'};
 
-/// Right-to-left for Urdu, Arabic and Persian.
+/// Right-to-left for Lisaan ud Dawat, Urdu, Arabic and Persian.
 TextDirection textDirectionFor(String? lang) => _rtl.contains(lang) ? TextDirection.rtl : TextDirection.ltr;
 
 /// The event's title and summary in another language.
