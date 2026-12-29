@@ -82,9 +82,9 @@ function jdv_post_ids(): array {
 function jdv_admin_counts(): array {
     $one = function (string $sql): int { return (int)db()->query($sql)->fetch_row()[0]; };
     return [
-        'candidates' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new'"),
-        'candidates_reader' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new' AND origin = 'reader'"),
-        'candidates_no_place' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status = 'new' AND needs_location = 1"),
+        'candidates' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status IN ('new', 'verified')"),
+        'candidates_reader' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status IN ('new', 'verified') AND origin = 'reader'"),
+        'candidates_no_place' => $one("SELECT COUNT(*) FROM jdv_seed_candidates WHERE status IN ('new', 'verified') AND needs_location = 1"),
         'reports' => $one("SELECT COUNT(DISTINCT engagement_id) FROM jdv_flags WHERE cleared = 0"),
         'disputed' => $one("SELECT COUNT(*) FROM jdv_events WHERE status = 'disputed'"),
         'overrides' => $one("SELECT COUNT(*) FROM jdv_event_rules WHERE override_status IS NOT NULL"),
@@ -109,7 +109,7 @@ function jdv_admin_recent_log(int $limit = 20): array {
  * meaningful, so: lowest confidence last, by date of year.
  */
 function jdv_admin_candidates(array $f, int $offset): array {
-    $where = ["c.status = 'new'"];
+    $where = ["c.status IN ('new', 'verified')"];
     $types = '';
     $vals = [];
     if (in_array($f['category'] ?? '', ['event', 'birth', 'death', 'observance'], true)) {
@@ -122,7 +122,8 @@ function jdv_admin_candidates(array $f, int $offset): array {
         }
     }
     if (($f['origin'] ?? '') === 'reader') $where[] = "c.origin = 'reader'";
-    if (($f['origin'] ?? '') === 'seed') $where[] = "c.origin <> 'reader'";
+    if (($f['origin'] ?? '') === 'seed') $where[] = "c.origin = 'wikipedia_onthisday'";
+    if (($f['origin'] ?? '') === 'document') $where[] = "c.origin = 'document_parser'";
     if (($f['place'] ?? '') === 'missing') $where[] = 'c.needs_location = 1';
     if (($f['place'] ?? '') === 'has') $where[] = 'c.needs_location = 0';
     if (isset($f['max_confidence']) && $f['max_confidence'] !== '' && is_numeric($f['max_confidence'])) {
@@ -139,7 +140,7 @@ function jdv_admin_candidates(array $f, int $offset): array {
     $stmt = db()->prepare(
         "SELECT c.id, c.category, c.title, c.summary, c.date_display_year, c.date_month, c.date_day,
                 c.date_precision, c.date_error, c.place_name, c.place_country, c.needs_location,
-                c.confidence, c.sources_json, c.origin, c.submitted_by, c.date_calendar
+                c.confidence, c.sources_json, c.origin, c.submitted_by, c.date_calendar, c.status
            FROM jdv_seed_candidates c WHERE $w
           ORDER BY c.date_month, c.date_day, c.confidence DESC, c.id LIMIT ? OFFSET ?");
     jdv_bind($stmt, $types . 'ii', array_merge($vals, [ADMIN_PAGE, $offset]));
@@ -157,7 +158,7 @@ function jdv_admin_candidate_action(string $actor, string $action, array $ids, s
     $types = str_repeat('i', count($ids));
     if ($action === 'reject') {
         $stmt = db()->prepare("UPDATE jdv_seed_candidates SET status = 'rejected', reviewed_at = NOW()
-                                WHERE status = 'new' AND id IN ($ph)");
+                                WHERE status IN ('new', 'verified') AND id IN ($ph)");
         jdv_bind($stmt, $types, $ids);
         $stmt->execute();
         $n = $stmt->affected_rows;
@@ -196,7 +197,7 @@ function jdv_admin_set_place(string $actor, int $id, string $name, string $count
             SET place_name = ?, place_country = ?, place_area = ?, place_precision = ?, place_lat = NULL,
                 place_lng = NULL, place_wikidata = NULL, place_confidence = 1.0, place_method = 'admin',
                 needs_location = 0
-          WHERE id = ? AND status = 'new'");
+          WHERE id = ? AND status IN ('new', 'verified')");
     $stmt->bind_param('ssssi', $name, $country, $area, $precision, $id);
     $stmt->execute();
     $ok = $stmt->affected_rows === 1;
@@ -445,4 +446,115 @@ function jdv_admin_reverse(string $actor, array $engagementIds): array {
     jdv_admin_log($actor, 'reader.reverse', count($engagementIds) . ' engagements',
                   ['ids' => $engagementIds, 'points' => $points]);
     return [$hidden, $points];
+}
+
+// ---- one candidate: check and correct before publishing ----
+
+const ADMIN_CATEGORIES = ['event', 'birth', 'death', 'observance'];
+
+function jdv_admin_candidate(int $id): ?array {
+    $stmt = db()->prepare("SELECT * FROM jdv_seed_candidates WHERE id = ?");
+    $stmt->bind_param('i', $id);
+    return fetch_one($stmt);
+}
+
+/** Published events on the same day (JDN) and candidates with the same dedupe key. */
+function jdv_admin_possible_duplicates(array $c): array {
+    $out = ['events' => [], 'candidates' => []];
+    if ($c['jdn'] !== null) {
+        $s = db()->prepare("SELECT id, title, status FROM jdv_events WHERE jdn = ? AND status <> 'removed' LIMIT 20");
+        $j = (int)$c['jdn'];
+        $s->bind_param('i', $j);
+        $out['events'] = fetch_all($s);
+    }
+    $s = db()->prepare("SELECT id, title, status, origin FROM jdv_seed_candidates WHERE dedupe_key = ? AND id <> ? LIMIT 20");
+    $id = (int)$c['id'];
+    $s->bind_param('si', $c['dedupe_key'], $id);
+    $out['candidates'] = fetch_all($s);
+    return $out;
+}
+
+/**
+ * Save an editor's corrections. The date is entered in its own calendar
+ * (year as written: negative = BCE / BH) and recomputed here. A saved
+ * row is "checked" (status verified): it publishes as a verified event,
+ * and a re-upload of the source never overwrites it.
+ * Returns null on success, or an error message.
+ */
+function jdv_admin_update_candidate(string $actor, int $id, array $p): ?string {
+    $c = jdv_admin_candidate($id);
+    if ($c === null || !in_array($c['status'], ['new', 'verified'], true)) return 'This row is no longer waiting.';
+    $title = trim((string)($p['title'] ?? ''));
+    $summary = trim((string)($p['summary'] ?? ''));
+    if ($title === '' || mb_strlen($title) > 255) return 'A title (up to 255 characters) is needed.';
+    if ($summary === '') $summary = $title;
+    $category = (string)($p['category'] ?? '');
+    if (!in_array($category, ADMIN_CATEGORIES, true)) return 'Pick a category.';
+    $section = ($p['section'] ?? '') === 'fatimid' ? 'fatimid' : 'general';
+    $cal = ($p['calendar'] ?? '') === 'hijri' ? 'hijri' : 'western';
+    $precision = (string)($p['precision'] ?? 'day');
+    if (!in_array($precision, DATE_PRECISIONS, true)) return 'Pick a precision.';
+    $yWritten = (int)($p['year'] ?? 0);
+    $m = (int)($p['month'] ?? 0);
+    $d = (int)($p['day'] ?? 0);
+    if ($yWritten === 0) return 'A year is needed (negative for BCE / before the Hijra).';
+    if ($precision === 'year') { $m = $m ?: 1; $d = $d ?: 1; }
+    if ($precision === 'month') { $d = $d ?: 1; }
+    if ($m < 1 || $m > 12 || $d < 1 || $d > 31) return 'Month 1–12 and day 1–31.';
+    $y = $yWritten < 0 ? $yWritten + 1 : $yWritten;  // astronomical
+    if ($cal === 'hijri') {
+        $jdn = jdv_hijri_to_jdn($y, $m, $d);
+        if (jdv_jdn_to_hijri($jdn) !== [$y, $m, $d]) return 'That day does not exist in that Hijri month.';
+    } else {
+        if (!jdv_is_valid_western($y, $m, $d)) return 'That date does not exist.';
+        $jdn = jdv_western_to_jdn($y, $m, $d);
+    }
+    [$wy, $wm, $wd] = jdv_jdn_to_western($jdn);
+    [$hy, $hm, $hd] = jdv_jdn_to_hijri($jdn);
+    $wDisplay = $wy <= 0 ? $wy - 1 : $wy;
+
+    $placeName = trim((string)($p['place_name'] ?? ''));
+    $country = trim((string)($p['place_country'] ?? ''));
+    $area = trim((string)($p['place_area'] ?? ''));
+    $samePlace = $placeName === (string)$c['place_name'] && $country === (string)$c['place_country'];
+    $people = [];
+    foreach (preg_split('/\R/', (string)($p['people'] ?? '')) as $line) {
+        $n = trim($line);
+        if ($n !== '' && mb_strlen($n) <= 255) $people[] = ['name' => $n, 'confidence' => 1.0, 'method' => 'admin'];
+    }
+    $peopleJson = jdv_json(array_slice($people, 0, 20));
+    $nullIfEmpty = function (string $v) { return $v === '' ? null : $v; };
+    $pn = $nullIfEmpty($placeName);
+    $pc = $nullIfEmpty($country);
+    $pa = $nullIfEmpty($area);
+    $needs = $pn === null && $category !== 'observance' ? 1 : 0;
+    $prec = $samePlace ? $c['place_precision'] : ($pn === null ? null : ($pn === $pc ? 'country' : 'city'));
+    $method = $samePlace ? $c['place_method'] : ($pn === null ? null : 'admin');
+    $conf = $samePlace ? $c['place_confidence'] : ($pn === null ? null : 1.0);
+    $region = $samePlace ? $c['place_region'] : null;
+    $lat = $samePlace ? $c['place_lat'] : null;
+    $lng = $samePlace ? $c['place_lng'] : null;
+    $wd2 = $samePlace ? $c['place_wikidata'] : null;
+
+    $stmt = db()->prepare(
+        "UPDATE jdv_seed_candidates SET
+            title = ?, summary = ?, category = ?, section = ?,
+            date_year = ?, date_display_year = ?, date_month = ?, date_day = ?, date_precision = ?, date_calendar = ?,
+            recurring = 0, jdn = ?, hijri_year = ?, hijri_month = ?, hijri_day = ?, date_error = NULL,
+            place_name = ?, place_area = ?, place_country = ?, place_region = ?, place_lat = ?, place_lng = ?,
+            place_precision = ?, place_wikidata = ?, place_confidence = ?, place_method = ?, needs_location = ?,
+            people_json = ?, status = 'verified', reviewed_at = NOW()
+          WHERE id = ? AND status IN ('new', 'verified')");
+    jdv_bind($stmt, 'ssss' . 'iiiiss' . 'iiii' . 'ssssdd' . 'ssdsi' . 's' . 'i', [
+        $title, $summary, $category, $section,
+        $wy, $wDisplay, $wm, $wd, $precision, $cal,
+        $jdn, $hy, $hm, $hd,
+        $pn, $pa, $pc, $region, $lat === null ? null : (float)$lat, $lng === null ? null : (float)$lng,
+        $prec, $wd2, $conf === null ? null : (float)$conf, $method, $needs,
+        $peopleJson, $id,
+    ]);
+    $stmt->execute();
+    $stmt->close();
+    jdv_admin_log($actor, 'candidate.edit', "candidate:$id", ['title' => $title, 'jdn' => $jdn, 'calendar' => $cal]);
+    return null;
 }

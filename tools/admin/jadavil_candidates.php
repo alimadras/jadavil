@@ -47,9 +47,10 @@ jdv_admin_head('Seed queue', 'candidates');
   <label>Month <input type="number" name="month" min="1" max="12" value="<?= $f['month'] ?: '' ?>" style="width:60px"></label>
   <label>Day <input type="number" name="day" min="1" max="31" value="<?= $f['day'] ?: '' ?>" style="width:60px"></label>
   <select name="origin">
-    <option value="">Seed + readers</option>
+    <option value="">All sources</option>
     <option value="reader" <?= $f['origin'] === 'reader' ? 'selected' : '' ?>>Readers' submissions</option>
-    <option value="seed" <?= $f['origin'] === 'seed' ? 'selected' : '' ?>>Seed only</option>
+    <option value="seed" <?= $f['origin'] === 'seed' ? 'selected' : '' ?>>Wikipedia seed</option>
+    <option value="document" <?= $f['origin'] === 'document' ? 'selected' : '' ?>>Parsed documents</option>
   </select>
   <select name="place">
     <option value="">Any place</option>
@@ -75,9 +76,9 @@ jdv_admin_head('Seed queue', 'candidates');
         $src = json_decode((string)$r['sources_json'], true)[0] ?? null; ?>
       <tr>
         <td><input type="checkbox" name="ids[]" value="<?= (int)$r['id'] ?>"></td>
-        <td><?= h(jdv_admin_date($r)) ?><?php if ($r['date_error']): ?><br><span class="pill removed">date: <?= h($r['date_error']) ?></span><?php endif; ?></td>
+        <td><?= h(jdv_admin_date($r)) ?><?php if ($r['date_precision'] !== 'day'): ?> <span class="muted">(<?= h($r['date_precision']) ?>)</span><?php endif; ?><?php if ($r['date_calendar'] === 'hijri'): ?> <span class="pill">AH</span><?php endif; ?><?php if ($r['date_error']): ?><br><span class="pill removed">date: <?= h($r['date_error']) ?></span><?php endif; ?></td>
         <td><?= h($r['category']) ?><?php if ($r['origin'] === 'reader'): ?><br><span class="pill verified">reader <?= h(substr((string)$r['submitted_by'], 5)) ?></span><?php endif; ?></td>
-        <td><strong><?= h($r['title']) ?></strong><?php if ($r['summary'] !== $r['title']): ?><br><span class="muted"><?= h(mb_strimwidth($r['summary'], 0, 240, '…')) ?></span><?php endif; ?></td>
+        <td><a href="jadavil_candidate.php?id=<?= (int)$r['id'] ?>"><strong><?= h($r['title']) ?></strong></a><?php if ($r['status'] === 'verified'): ?> <span class="pill verified">checked</span><?php endif; ?><?php if ($r['summary'] !== $r['title']): ?><br><span class="muted"><?= h(mb_strimwidth($r['summary'], 0, 240, '…')) ?></span><?php endif; ?></td>
         <td><?php if ((int)$r['needs_location'] === 1): ?>
               <span class="pill disputed">no place</span>
               <a href="#" onclick="document.getElementById('place-<?= (int)$r['id'] ?>').hidden = false; return false">add</a>

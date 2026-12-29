@@ -23,7 +23,7 @@ DEFAULT_URL = "https://msbhorizons.com/horizons/jadavil_api.php"
 
 
 def upload(rows: list[dict], fetcher: Fetcher | None = None, *, batch_size: int = 200,
-           log=print) -> dict:
+           log=print, origin: str = "wikipedia_onthisday") -> dict:
     """Send rows; returns the summed server counters.
 
     Uses its own online Fetcher (no throttle) unless one is passed, so
@@ -40,7 +40,7 @@ def upload(rows: list[dict], fetcher: Fetcher | None = None, *, batch_size: int 
               "updated": 0, "unchanged": 0, "skipped_reviewed": 0}
     for i in range(0, len(rows), batch_size):
         batch = rows[i:i + batch_size]
-        body = json.dumps({"op": "submitCandidates", "origin": "wikipedia_onthisday",
+        body = json.dumps({"op": "submitCandidates", "origin": origin,
                            "rows": batch}, ensure_ascii=False).encode("utf-8")
         res = fetcher.get_json(url, data=body, headers={
             "Content-Type": "application/json",

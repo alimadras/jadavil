@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline ✅ · 6 support + submit + leaderboard ✅ · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline ✅ · 6 support + submit + leaderboard ✅ · 7 document parser ✅ · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -139,6 +139,13 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `--upload` POSTs `op: submitCandidates` batches to `jadavil_api.php` (see Server below) with `JADAVIL_API_URL` / `JADAVIL_API_KEY` / `JADAVIL_ADMIN_TOKEN` in the environment. It works with `--offline`, because offline only applies to Wikipedia. It prints the rows the server rejected and sums the server's counters.
 - Tests: `python3 -I -m unittest discover -s tools/wiki_seed/tests -t tools/wiki_seed/tests`. They use the fixtures for 26 December. `isolated mode` drops the script directory from `sys.path`, so entry points and `tests/_path.py` insert `tools/` and `tools/wiki_seed/` themselves.
 
+### Document parser (`tools/parser/`, see its README)
+- Stdlib-only CLI `jadavil_parse.py`: `.xlsx` (zip + XML, date-styled serials), `.csv`, `.docx`, `.txt`, `.pdf` (via `pdftotext` or `pypdf`), `.xls` (only with `xlrd`). It reuses `tools/wiki_seed/location.py` (countries, continents), `upload.py` (now with an `origin` argument) and `tools/jadavil_common/hijri.py`, so the date maths is the same twin the server checks.
+- `dates.py` finds Western and Hijri dates (Arabic names and digits too), each with a precision. `extract.py` builds wiki-seed-shaped rows (origin `document_parser`): spreadsheet columns by header synonyms or a `--profile`; prose sentence by sentence, merging "359 AH (970 CE)" into one event (most precise wins, Hijri on a tie).
+- `external_id` = `doc:<sha1 of the file>:<position>`, so re-running the same file is an update.
+- **Year- and month-precision events never appear on a day's cards**: `today` filters `date_precision IN ('day', 'approximate')`, because their stored day is a placeholder. They do appear on the timeline.
+- Tests (`tools/parser/tests/`) build real `.xlsx`/`.docx` files with `make_files.py`; the server test `test_95` runs the CLI and uploads its rows.
+
 ### Server (`tools/jadavil_api.php`, `tools/admin/_jadavil_*.php`, `tools/jadavil_migrations.sql`)
 - **Deploy layout.** `tools/jadavil_api.php` goes to `horizons/jadavil_api.php` on msbhorizons, next to Lisanish's `api.php`. `tools/admin/_jadavil_*.php` go to `horizons/admin/`, where `.htaccess` denies direct requests to `_*.php`. Run `jadavil_migrations.sql` once; it is idempotent.
 - **Shared tables.** Jadavil shares the database, `users` and `auth_tokens` with Lisanish, so one sign-in works for both apps. Every Jadavil table is prefixed `jdv_`.
@@ -175,6 +182,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - The pages **refuse to run (403) unless PHP sees the Basic-auth user** (`PHP_AUTH_USER` / `REMOTE_USER`). On hosts where PHP cannot see it, `$JADAVIL_ADMIN_TRUST_HTACCESS = true` in `db_config.php`, only after the password prompt is confirmed working.
   - **Clawback** is a negative ledger row (reason `clawback`, unique per engagement, so it can't be taken twice) and lowers `jdv_profiles.points`. Hidden engagements stop counting in stats and in the rules.
   - Removing an event via override makes it a tombstone; clearing the override (or setting another status) brings it back, and the rules decide again.
+- **Checking a row** (`jadavil_candidate.php?id=`, from a title in the seed queue): the source quote and page beside editable title, text, kind, section, date (entered in its own calendar, year as written: negative = BCE / BH; recomputed by `jdv_admin_update_candidate`), place, people; plus possible duplicates (events with the same JDN, candidates with the same `dedupe_key`). Saving marks the row **checked** (status `verified`): the queue lists `new` + `verified`, a re-upload never overwrites it, and publishing it makes a verified event.
 - **Timeline ops** (`_jadavil_timeline.php`, key only): `range {start_jdn, end_jdn, limit ≤ 300, categories?, regions?, countries?}` returns `{items: [{id, category, title, jdn, year, precision, relevance, selected, status, place{name, country, region}}], more}`, dated non-recurring events only, `ORDER BY relevance_score DESC, selected DESC, id`. `placeFacets` returns `{regions: [{name, count, countries: [{name, count}]}]}` (no region = "Elsewhere").
 - **Relevance** = `relevance_baseline` (the seed's 0..1) + readers: `(avg mark − 3) / 2 × max_shift × min(votes, full_votes) / full_votes` + `per_witness` per witness up to `max_witness` (`JDV_RULES['relevance']`: 0.5, 10, 0.02, 0.2). Recomputed with the event stats on every engagement.
 - **Submissions** (`_jadavil_submit.php`, migration 8 `jdv_submissions`): `submitEvent {client_id, category: event|birth|death, title, summary, date {calendar: western|hijri, year (astronomical), month, day, precision: day|approximate}, place {name, country?, area?}, people[], sources[{title, url?}] (1–5)}` (bearer) validates the date in its own calendar (`date_invalid`, `date_future`), stores Western + JDN + Hijri like every row, and upserts a seed candidate with origin **`reader`** and `external_id` `reader:<user>:<client_id>`. Idempotent on (user, client_id). 10 points (kind `submit`, cap 50/day). `mySubmissions` returns `{items: [{id, title, year, month, day, place, state: waiting|published|rejected|removed, event_id, note}]}`.
@@ -251,6 +259,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `tools/generate_icon.py`: branding source generator.
 - `tools/wiki_seed/`: Wikipedia on-this-day scraper (`scrape.py`, `fetch.py`, `wikitext.py`, `mapping.py`, `location.py`, `people.py`, `wikidata.py`, `upload.py`, `data/countries.json`).
 - `tools/jadavil_common/hijri.py`: Python port of the calendar module.
+- `tools/parser/`: document parser (`jadavil_parse.py`, `dates.py`, `readers.py`, `extract.py`). `tools/admin/jadavil_candidate.php`: check one row.
 - `test/fixtures/calendar_vectors.json`: shared Dart + Python calendar vectors.
 - `tools/jadavil_api.php`: the server API (auth + op dispatch).
 - `tools/admin/_jadavil_db.php`, `_jadavil_calendar.php`, `_jadavil_candidates.php`, `_jadavil_events.php`: server helpers and op logic. `db_config.example.php` is the config template.

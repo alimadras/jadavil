@@ -176,6 +176,9 @@ function events_today(array $q, ?array $user): array {
     } else {
         $where[] = 'e.date_month = ? AND e.date_day = ?';
     }
+    // A year- or month-only date has no day to be remembered on (its stored
+    // day is a placeholder): such events live on the timeline only.
+    $where[] = "e.date_precision IN ('day', 'approximate')";
     $types .= 'ii';
     $vals[] = $q['month'];
     $vals[] = $q['day'];

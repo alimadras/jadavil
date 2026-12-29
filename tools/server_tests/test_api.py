@@ -1339,5 +1339,69 @@ class ApiTest(unittest.TestCase):
         finally:
             self.set_support_mode(None)
 
+    # ---- document parser (Phase 7) ----
+
+    def parsed_rows(self, text):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "chronicle.txt").write_text(text, encoding="utf-8")
+        p = subprocess.run([sys.executable, "-I", str(TOOLS / "parser" / "jadavil_parse.py"), str(tmp / "chronicle.txt"),
+                            "--out", str(tmp / "c.jsonl")], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return [json.loads(l) for l in (tmp / "c.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_95_parsed_documents_reach_the_queue_and_publish(self):
+        self.rules_setup()
+        rows = self.parsed_rows(
+            "Imam al-Mustansir Billah died on 18 Zilhaj 487 AH in Cairo.\n\n"
+            "Al-Azhar was founded in 359 AH (970 CE).\n\n"
+            "On 30 Muharram 1400 AH nothing happened.\n")
+        self.assertEqual(len(rows), 3)
+        st, r = self.call({"op": "submitCandidates", "origin": "document_parser", "rows": rows})
+        self.assertEqual((st, r["accepted"], r["rejected_count"]), (200, 3, 0), r)
+        cands = {c["title"]: c for c in self.sql(
+            "SELECT id, title, jdn, hijri_year, hijri_month, hijri_day, date_precision, date_calendar, status "
+            "FROM jdv_seed_candidates WHERE origin = 'document_parser'")}
+        died = cands["Imam al-Mustansir Billah died in Cairo"]
+        self.assertEqual((int(died["hijri_year"]), int(died["hijri_month"]), int(died["hijri_day"])), (487, 12, 18),
+                         "the server's calendar agrees with the parser's")
+        status, html = self.admin("jadavil_candidates.php", query="?origin=document")
+        self.assertIn("Imam al-Mustansir Billah died in Cairo", html)
+        self.assertIn("jadavil_candidate.php?id=", html)
+        # The check page shows the excerpt; save a correction (Hijri date, as written).
+        cid = int(died["id"])
+        status, html = self.admin("jadavil_candidate.php", query=f"?id={cid}")
+        self.assertEqual(status, 200)
+        self.assertIn("18 Zilhaj 487 AH in Cairo", html, "the source excerpt")
+        form = {"title": "Death of Imam al-Mustansir", "summary": "The Imam died in Cairo.", "category": "death",
+                "section": "fatimid", "calendar": "hijri", "day": "18", "month": "12", "year": "487",
+                "precision": "day", "place_name": "Cairo", "place_area": "", "place_country": "Egypt",
+                "people": "Imam al-Mustansir Billah\n", "action": "save"}
+        status, html = self.admin("jadavil_candidate.php", form, query=f"?id={cid}")
+        self.assertIn("Saved as checked.", html)
+        c = self.sql(f"SELECT status, section, title, jdn, people_json FROM jdv_seed_candidates WHERE id = {cid}")[0]
+        self.assertEqual((c["status"], c["section"], c["title"]), ("verified", "fatimid", "Death of Imam al-Mustansir"))
+        self.assertEqual(int(c["jdn"]), int(died["jdn"]))
+        # A bad date is refused with a message.
+        status, html = self.admin("jadavil_candidate.php", dict(form, day="30", month="12", year="1400"),
+                                  query=f"?id={cid}")
+        self.assertIn("does not exist", html)
+        # A re-upload never overwrites a checked row.
+        self.call({"op": "submitCandidates", "origin": "document_parser", "rows": rows})
+        self.assertEqual(self.sql(f"SELECT title FROM jdv_seed_candidates WHERE id = {cid}")[0]["title"],
+                         "Death of Imam al-Mustansir")
+        # Year-precision: publish it; the timeline has it, a day's cards do not.
+        azhar = cands["Al-Azhar was founded"]
+        self.assertEqual((azhar["date_precision"], azhar["date_calendar"]), ("year", "hijri"))
+        self.admin("jadavil_candidates.php", [("action", "publish"), ("ids[]", azhar["id"])])
+        ev = self.sql(f"SELECT id, jdn, date_month, date_day FROM jdv_events WHERE candidate_id = {azhar['id']}")[0]
+        today = self.call({"op": "today", "month": int(ev["date_month"]), "day": int(ev["date_day"])}, token=None)[1]
+        self.assertNotIn(int(ev["id"]), [e["id"] for e in today["events"]])
+        rng = self.range_(int(ev["jdn"]) - 10, int(ev["jdn"]) + 10)["items"]
+        self.assertIn(int(ev["id"]), [i["id"] for i in rng])
+        # Saved and published from the check page: a verified event.
+        self.admin("jadavil_candidate.php", dict(form, section="general", action="publish"), query=f"?id={cid}")
+        ev2 = self.sql(f"SELECT status, category FROM jdv_events WHERE candidate_id = {cid}")[0]
+        self.assertEqual((ev2["status"], ev2["category"]), ("verified", "death"))
+
 if __name__ == "__main__":
     unittest.main()
