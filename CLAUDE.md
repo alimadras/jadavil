@@ -99,7 +99,8 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Auth.**
   - `X-Api-Key` is required on every op.
   - Admin ops (`submitCandidates`, `candidateStats`, `promoteCandidates`) also need a bearer token: either the seed token, or the `auth_tokens` token of a user in `$JADAVIL_ADMIN_USER_IDS`.
-  - The responses are 401 for no key or no bearer, and 403 for a bearer that isn't an admin.
+  - The responses are 401 for no key or no bearer, and 403 for a bearer that isn't an admin. A key missing from the server config is a 500 `server_config`.
+  - **msbhorizons strips the `Authorization` header** before PHP sees it. The API therefore also reads the token from `X-Auth-Token`, and every client (seed tools now, `SyncService` in Phase 3) must send both headers.
 - **Code layout.**
   - `jadavil_api.php` only does auth, parsing and op dispatch.
   - Op logic lives in `admin/_jadavil_<area>.php`; candidates are in `_jadavil_candidates.php`.
@@ -127,7 +128,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Gating.** `jdv_allowed_sections($user)` is applied in SQL in every read op. It returns `['general']` until Phase 8 adds approved `fatimid` access.
 - **Deploying** (`tools/deploy/README.md`).
   - The repo can't reach msbhorizons. `tools/deploy/bundle.py` builds a server-shaped zip with a `DEPLOY.txt`; with `--new-keys` it also writes the `db_config` block and `keys.env` (mode 600, kept outside the repo; currently in `~/jadavil-deploy/`).
-  - After deploying, `adminCheck` must return ok with every table `true`. An `unauthorized` answer with the right token means the server drops the `Authorization` header; add `CGIPassAuth On`.
+  - After deploying, `adminCheck` must return ok with every table `true`. An `unauthorized` answer means no token arrived in either header.
   - Upload and publish run from **Actions → Wikipedia seed** with `upload` + `promote` ticked. It checks the server first, then runs `tools/wiki_seed/promote.py`.
 - **Tests.**
   - `php tools/server_tests/calendar_test.php`.

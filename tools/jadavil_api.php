@@ -31,7 +31,7 @@ require_once __DIR__ . '/admin/_jadavil_db.php';
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, X-Api-Key, Authorization');
+header('Access-Control-Allow-Headers: Content-Type, X-Api-Key, Authorization, X-Auth-Token');
 header('Access-Control-Max-Age: 86400');
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
@@ -51,12 +51,21 @@ function ok(array $extra = []): void {
     exit;
 }
 
-/** Authorization: Bearer <64 hex>, or null. */
+/**
+ * The caller's 64-hex token, or null. Read from `Authorization: Bearer`
+ * and, because many Apache + PHP-FPM/CGI hosts (msbhorizons among them)
+ * strip the Authorization header before PHP sees it, also from
+ * `X-Auth-Token`, which passes through like X-Api-Key. Clients send both.
+ */
 function bearer_token(): ?string {
+    $t = null;
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
-    if (!is_string($auth) || strncmp($auth, 'Bearer ', 7) !== 0) return null;
-    $t = substr($auth, 7);
-    return (strlen($t) === 64 && ctype_xdigit($t)) ? strtolower($t) : null;
+    if (is_string($auth) && strncmp($auth, 'Bearer ', 7) === 0) {
+        $t = substr($auth, 7);
+    } elseif (is_string($_SERVER['HTTP_X_AUTH_TOKEN'] ?? null)) {
+        $t = $_SERVER['HTTP_X_AUTH_TOKEN'];
+    }
+    return ($t !== null && strlen($t) === 64 && ctype_xdigit($t)) ? strtolower($t) : null;
 }
 
 /** Signed-in user row for the bearer token, or null. Touches last_used_at. */
@@ -156,8 +165,7 @@ try {
 
     case 'adminCheck': {
         // Deploy check: proves the key, the bearer header and the DB all work.
-        // A 401 'unauthorized' here with the right token usually means the
-        // web server dropped the Authorization header (see tools/deploy/README.md).
+        // A 401 'unauthorized' means no token arrived at all (neither header).
         $admin = require_admin();
         $tables = [];
         foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people'] as $t) {

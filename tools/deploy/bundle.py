@@ -37,14 +37,11 @@ DEPLOY_TXT = """Jadavil server deploy ({sha})
    (after it, the lines are plain text, not code). It must also not come
    after a `return` line.
 4. Check: curl -s -X POST https://msbhorizons.com/horizons/jadavil_api.php \\
-     -H "X-Api-Key: $JADAVIL_API_KEY" -H "Authorization: Bearer $JADAVIL_ADMIN_TOKEN" \\
+     -H "X-Api-Key: $JADAVIL_API_KEY" -H "X-Auth-Token: $JADAVIL_ADMIN_TOKEN" \\
      -d '{{"op":"adminCheck"}}'
    expect {{"ok":true,"by":"seed-token","tables":{{...all true...}}}}
-   If it says "unauthorized" although the token is right, the web server
-   drops the Authorization header: add to horizons/.htaccess
-     CGIPassAuth On
-   (or, on older Apache: RewriteEngine On
-    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{{HTTP:Authorization}}])
+   "unauthorized" means no token arrived; "forbidden" means a wrong token;
+   "server_config" means the Jadavil block is not active in db_config.php.
 """
 
 
