@@ -1,0 +1,98 @@
+"""Build the server deploy bundle for msbhorizons.
+
+  python3 -I tools/deploy/bundle.py --out ~/jadavil-deploy            # code only
+  python3 -I tools/deploy/bundle.py --out ~/jadavil-deploy --new-keys # + fresh keys
+
+Writes jadavil-server-<git sha>.zip laid out like the server:
+  horizons/jadavil_api.php
+  horizons/admin/_jadavil_*.php
+  jadavil_migrations.sql
+  DEPLOY.txt
+With --new-keys it also writes db_config.jadavil.php (the Jadavil block to
+paste into horizons/admin/db_config.php) and keys.env (the same values for
+the GitHub secrets). Both are mode 600 and never go into the zip or the repo.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import secrets
+import subprocess
+import zipfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+TOOLS = REPO / "tools"
+
+DEPLOY_TXT = """Jadavil server deploy ({sha})
+
+1. Copy horizons/jadavil_api.php        -> <docroot>/horizons/jadavil_api.php
+   Copy horizons/admin/_jadavil_*.php   -> <docroot>/horizons/admin/
+   (admin/.htaccess already denies direct requests to _*.php)
+2. Run jadavil_migrations.sql once in phpMyAdmin (or mysql) on the Lisanish
+   database. It is idempotent; users/auth_tokens are shared and left as is.
+3. Append the Jadavil block (db_config.jadavil.php, made next to this zip)
+   to horizons/admin/db_config.php. Do not replace the file.
+4. Check: curl -s -X POST https://msbhorizons.com/horizons/jadavil_api.php \\
+     -H "X-Api-Key: $JADAVIL_API_KEY" -H "Authorization: Bearer $JADAVIL_ADMIN_TOKEN" \\
+     -d '{{"op":"adminCheck"}}'
+   expect {{"ok":true,"by":"seed-token","tables":{{...all true...}}}}
+   If it says "unauthorized" although the token is right, the web server
+   drops the Authorization header: add to horizons/.htaccess
+     CGIPassAuth On
+   (or, on older Apache: RewriteEngine On
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{{HTTP:Authorization}}])
+"""
+
+
+def sha() -> str:
+    try:
+        return subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:  # noqa: BLE001
+        return "nogit"
+
+
+def write_private(path: Path, text: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+
+
+def build(out: Path, new_keys: bool) -> list[Path]:
+    out.mkdir(parents=True, exist_ok=True)
+    rev = sha()
+    zpath = out / f"jadavil-server-{rev}.zip"
+    with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(TOOLS / "jadavil_api.php", "horizons/jadavil_api.php")
+        for f in sorted((TOOLS / "admin").glob("_jadavil_*.php")):
+            z.write(f, f"horizons/admin/{f.name}")
+        z.write(TOOLS / "jadavil_migrations.sql", "jadavil_migrations.sql")
+        z.writestr("DEPLOY.txt", DEPLOY_TXT.format(sha=rev))
+    made = [zpath]
+    if new_keys:
+        api_key = secrets.token_hex(24)
+        seed = secrets.token_hex(32)
+        cfg = out / "db_config.jadavil.php"
+        write_private(cfg,
+                      "\n// ---- Jadavil (append to horizons/admin/db_config.php) ----\n"
+                      f"$JADAVIL_API_KEY = '{api_key}';\n"
+                      f"$JADAVIL_SEED_TOKEN = '{seed}';\n"
+                      "$JADAVIL_ADMIN_USER_IDS = [];\n")
+        env = out / "keys.env"
+        write_private(env, f"JADAVIL_API_KEY={api_key}\nJADAVIL_ADMIN_TOKEN={seed}\n")
+        made += [cfg, env]
+    return made
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--new-keys", action="store_true")
+    args = ap.parse_args(argv)
+    for p in build(args.out.expanduser(), args.new_keys):
+        print(p)
+
+
+if __name__ == "__main__":
+    main()

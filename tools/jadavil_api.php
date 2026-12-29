@@ -16,6 +16,7 @@
 //
 // Ops so far:
 //   ping              -> {ok, server_time}
+//   adminCheck        -> deploy check: auth path + tables present (admin)
 //   submitCandidates  -> upsert seed candidates (admin)
 //   candidateStats    -> counts by status/category/origin (admin)
 //   promoteCandidates -> copy candidates into jdv_events (admin)
@@ -145,6 +146,21 @@ try {
     switch ($op) {
     case 'ping':
         ok(['server_time' => gmdate('c')]);
+
+    case 'adminCheck': {
+        // Deploy check: proves the key, the bearer header and the DB all work.
+        // A 401 'unauthorized' here with the right token usually means the
+        // web server dropped the Authorization header (see tools/deploy/README.md).
+        $admin = require_admin();
+        $tables = [];
+        foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people'] as $t) {
+            $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
+                                    WHERE table_schema = DATABASE() AND table_name = ?");
+            $stmt->bind_param('s', $t);
+            $tables[$t] = (int)fetch_one($stmt)['n'] === 1;
+        }
+        ok(['by' => $admin['by'], 'tables' => $tables, 'php' => PHP_VERSION]);
+    }
 
     case 'submitCandidates': {
         $admin = require_admin();

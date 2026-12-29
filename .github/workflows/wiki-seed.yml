@@ -17,9 +17,16 @@ on:
         type: boolean
         default: false
       upload:
-        description: 'Send candidates to jadavil_api.php (needs the server op)'
+        description: 'Send candidates to jadavil_api.php'
         type: boolean
         default: false
+      promote:
+        description: 'Then publish candidates with a place (promoteCandidates)'
+        type: boolean
+        default: false
+      min_confidence:
+        description: 'Minimum confidence to publish'
+        default: '0.7'
 
 permissions:
   contents: read
@@ -33,6 +40,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Server check
+        if: inputs.upload || inputs.promote
+        env:
+          JADAVIL_API_KEY: ${{ secrets.JADAVIL_API_KEY }}
+          JADAVIL_ADMIN_TOKEN: ${{ secrets.JADAVIL_ADMIN_TOKEN }}
+        run: python3 -I tools/wiki_seed/promote.py --check
       - name: Restore response cache
         id: restore
         uses: actions/cache/restore@v4
@@ -50,6 +63,12 @@ jobs:
           [ "${{ inputs.wikidata }}" = "true" ] && args="$args --wikidata"
           [ "${{ inputs.upload }}" = "true" ] && args="$args --upload"
           python3 -I tools/wiki_seed/scrape.py $args
+      - name: Publish
+        if: inputs.promote
+        env:
+          JADAVIL_API_KEY: ${{ secrets.JADAVIL_API_KEY }}
+          JADAVIL_ADMIN_TOKEN: ${{ secrets.JADAVIL_ADMIN_TOKEN }}
+        run: python3 -I tools/wiki_seed/promote.py --min-confidence ${{ inputs.min_confidence }}
       - name: Summary
         if: always()
         run: |
