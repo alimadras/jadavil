@@ -1171,5 +1171,66 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(int(self.sql("SELECT points FROM jdv_profiles WHERE user_id = 11")[0]["points"]), 0)
         self.assertEqual(self.ev(eid)["engagement"]["verdict_false"], 0)
 
+    # ---- timeline (Phase 5) ----
+
+    def range_(self, start, end, **kw):
+        status, body = self.call({"op": "range", "start_jdn": start, "end_jdn": end, **kw}, token=None)
+        self.assertEqual(status, 200, body)
+        return body
+
+    def test_80_range_orders_by_relevance_and_filters(self):
+        self.rules_setup()
+        whole = self.range_(0, 3000000, limit=300)
+        items = whole["items"]
+        self.assertGreater(len(items), 10)
+        keys = [(-i["relevance"], not i["selected"], i["id"]) for i in items]
+        self.assertEqual(keys, sorted(keys), "relevance desc, selected, id")
+        self.assertTrue(all(i["category"] in ("event", "birth", "death") for i in items), "no observances")
+        self.assertEqual(set(items[0]) >= {"id", "title", "jdn", "year", "precision", "relevance", "place"}, True)
+        self.assertNotIn("summary", items[0], "compact rows")
+        # Limit + more.
+        top = self.range_(0, 3000000, limit=3)
+        self.assertEqual([i["id"] for i in top["items"]], [i["id"] for i in items[:3]])
+        self.assertTrue(top["more"])
+        # A narrower window holds only its own events.
+        mid = sorted(i["jdn"] for i in items)[len(items) // 2]
+        part = self.range_(mid - 36525, mid + 36525, limit=300)["items"]
+        self.assertTrue(part)
+        self.assertTrue(all(mid - 36525 <= i["jdn"] <= mid + 36525 for i in part))
+        # Category and place filters.
+        births = self.range_(0, 3000000, limit=300, categories=["birth"])["items"]
+        self.assertTrue(births and all(i["category"] == "birth" for i in births))
+        placed = [i for i in items if i["place"] and i["place"]["country"]]
+        country = placed[0]["place"]["country"]
+        by_country = self.range_(0, 3000000, limit=300, countries=[country])["items"]
+        self.assertTrue(by_country and all(i["place"]["country"] == country for i in by_country))
+        region = next(i["place"]["region"] for i in items if i["place"] and i["place"]["region"])
+        by_region = self.range_(0, 3000000, limit=300, regions=[region])["items"]
+        self.assertTrue(all(i["place"]["region"] == region for i in by_region))
+        self.assertEqual(self.call({"op": "range", "start_jdn": 5, "end_jdn": 1}, token=None)[0], 400)
+        self.assertEqual(self.call({"op": "range", "start_jdn": 1, "end_jdn": 5, "regions": [""]},
+                                   token=None)[0], 400)
+        # Facets: regions with their countries, counts add up.
+        facets = self.call({"op": "placeFacets"}, token=None)[1]["regions"]
+        names = [r["name"] for r in facets]
+        self.assertIn(region, names)
+        for r in facets:
+            if r["countries"]:
+                self.assertGreaterEqual(r["count"], sum(c["count"] for c in r["countries"]))
+
+    def test_81_readers_move_relevance(self):
+        eid = self.rules_setup()
+        base = float(self.sql(f"SELECT relevance_baseline AS b FROM jdv_events WHERE id = {eid}")[0]["b"])
+        for tok in (PLAIN_TOKEN, self.T10, self.T11, self.T13, USER_TOKEN):
+            self.engage([{"event_id": eid, "kind": "relevance", "score": 5}], token=tok)
+        # Five marks of 5: half of the full shift (0.5 * 5/10).
+        self.assertAlmostEqual(self.ev(eid)["relevance"], base + 0.25, places=3)
+        for tok in (PLAIN_TOKEN, self.T10, self.T11, self.T13, USER_TOKEN):
+            self.engage([{"event_id": eid, "kind": "relevance", "score": 1}], token=tok)
+        self.assertAlmostEqual(self.ev(eid)["relevance"], max(0.0, base - 0.25), places=3)
+        for tok in (PLAIN_TOKEN, self.T10, self.T11, self.T13, USER_TOKEN):
+            self.engage([{"event_id": eid, "kind": "relevance", "score": 3}], token=tok)
+        self.assertAlmostEqual(self.ev(eid)["relevance"], base, places=3)
+
 if __name__ == "__main__":
     unittest.main()

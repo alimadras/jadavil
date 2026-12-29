@@ -224,11 +224,20 @@ function jdv_refresh_event_stats(int $eventId): void {
     $stmt->bind_param('ii', $eventId, $eventId);
     $stmt->execute();
     $stmt->close();
+    // Readers' marks and witnesses move the relevance the timeline uses.
+    $rv = JDV_RULES['relevance'];
     $touch = db()->prepare(
         "UPDATE jdv_events e JOIN jdv_event_stats s ON s.event_id = e.id
-            SET e.witness_count = s.witnesses, e.updated_at = CURRENT_TIMESTAMP(3)
+            SET e.witness_count = s.witnesses,
+                e.relevance_score = GREATEST(0, e.relevance_baseline
+                    + IF(s.relevance_votes = 0, 0,
+                         (s.relevance_sum / s.relevance_votes - 3) / 2 * ?
+                         * LEAST(s.relevance_votes, ?) / ?)
+                    + LEAST(s.witnesses * ?, ?)),
+                e.updated_at = CURRENT_TIMESTAMP(3)
           WHERE e.id = ?");
-    $touch->bind_param('i', $eventId);
+    $full = (int)$rv['full_votes'];
+    $touch->bind_param('diiddi', $rv['max_shift'], $full, $full, $rv['per_witness'], $rv['max_witness'], $eventId);
     $touch->execute();
     $touch->close();
 }

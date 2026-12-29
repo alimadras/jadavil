@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in, engagements, points, leaderboard, My contributions ✅ · 4 self-regulation (rules ✅) + admin pages ✅ · 5 zoomable timeline ✅ · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -16,7 +16,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart test/leaderboard_test.dart test/my_contributions_test.dart test/rules_ui_test.dart test/timeline_lod_test.dart test/timeline_page_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
@@ -47,6 +47,14 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Also dated**: `HistEvent.altDates` (other dates that passed) show in a box under the date, with their sources.
 - `EngagePanel` lists **Readers' proposals** (`proposals` op: everyone's translations and other dates, with support against the threshold) with an **Agree** chip (not on your own). Votes and **Report** (on others' comments/testimonies) go straight to the server, not through the queue. After a vote or a status-changing engagement, `onEventChanged` makes the page re-fetch the event.
 
+### Timeline (`lib/pages/timeline.dart`, `lib/timeline/`, `lib/services/timeline_service.dart`)
+- Pinch or scroll to zoom (14 days to 8000 years), drag to pan, plus zoom / *all of history* buttons. CE/AH toggles the axis calendar. No double-tap zoom: it delays every label tap by the double-tap timeout.
+- **Level of detail** (`timeline_lod.dart`, pure): the view is cut into buckets on an **absolute grid of power-of-two day sizes**, the smallest at least `bucketPx` (120) wide. Each bucket shows its most relevant event as a label and the next 3 as dots. Because buckets nest as you zoom, **zooming in can only add detail, never hide an event** (tested). Labels are clamped inside their bucket, so they never overlap. Order = `compareTimelineItems`: relevance desc, selected, id, **the same as the server's `range` ORDER BY**; keep them in step.
+- **Fetching**: `tilesFor` gives aligned 2^level-day tiles, at least one view wide. `TimelineService.ensure` fetches each (filter, tile) once per session with `range` (top `tileLimit` = 120 by relevance) and keeps every item. A coarse tile's top N contains every finer tile's events above its cut-off, which is what keeps the reveal monotonic. Offline it falls back to cached events (`DBHelper.eventsInJdnRange`) without marking the tile done.
+- **Axis** (`time_axis.dart`, pure): days when a fortnight fits, else months, else years at 1/2/5/10/… steps, ticks ≥ 80 px apart. Years tick on round *historical* numbers (no year zero: "500 BCE" is astronomical −499; Hijri "N BH").
+- **Filters**: kinds (events, births, deaths; observances have no year and never appear), regions (continents) and countries from `placeFacets`, ORed. **Lanes**: with 2+ regions and *compare side by side* on, one lane per region (≤ 4, name order), each fetched and laid out on its own. Each filter combination is its own tile cache (`TimelineFilter.key`).
+- Tapping a label (or near a dot) loads the full event (`SyncService.loadEvent`) and opens `EventDetailPage`.
+
 ### My contributions (`lib/pages/my_contributions.dart`)
 - Drawer entry for signed-in readers. Online and paged (`myContributions`, 50 a page, keyset on id). It first drains the outbox, so the history includes queued actions; a "N waiting to send" card with **Send now** shows while anything is queued.
 - Header: total points + tier. "Today: …" lists each kind's points today against its daily cap, flagging "(limit reached)", so readers see why an action earned 0.
@@ -60,7 +68,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 
 ### Shell (`lib/pages/shell.dart`)
 - Scaffold and themed AppBar. The AppBar carries a Hijri date pill, which opens `CalendarSettingsPage`, and a `?` icon for the help sheet.
-- Drawer, with top-level sections in an `IndexedStack`: **Today** (`lib/pages/today.dart`) and **Timeline** (`lib/pages/timeline.dart`, a placeholder until Phase 5).
+- Drawer, with top-level sections in an `IndexedStack`: **Today** (`lib/pages/today.dart`) and **Timeline** (`lib/pages/timeline.dart`).
 - Secondary pages are pushed: Calendar, About, Help.
 - The body sits inside `LinenBackground`.
 - New top-level sections go into the `IndexedStack`. Everything else is a pushed page.
@@ -162,6 +170,8 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - The pages **refuse to run (403) unless PHP sees the Basic-auth user** (`PHP_AUTH_USER` / `REMOTE_USER`). On hosts where PHP cannot see it, `$JADAVIL_ADMIN_TRUST_HTACCESS = true` in `db_config.php`, only after the password prompt is confirmed working.
   - **Clawback** is a negative ledger row (reason `clawback`, unique per engagement, so it can't be taken twice) and lowers `jdv_profiles.points`. Hidden engagements stop counting in stats and in the rules.
   - Removing an event via override makes it a tombstone; clearing the override (or setting another status) brings it back, and the rules decide again.
+- **Timeline ops** (`_jadavil_timeline.php`, key only): `range {start_jdn, end_jdn, limit ≤ 300, categories?, regions?, countries?}` returns `{items: [{id, category, title, jdn, year, precision, relevance, selected, status, place{name, country, region}}], more}`, dated non-recurring events only, `ORDER BY relevance_score DESC, selected DESC, id`. `placeFacets` returns `{regions: [{name, count, countries: [{name, count}]}]}` (no region = "Elsewhere").
+- **Relevance** = `relevance_baseline` (the seed's 0..1) + readers: `(avg mark − 3) / 2 × max_shift × min(votes, full_votes) / full_votes` + `per_witness` per witness up to `max_witness` (`JDV_RULES['relevance']`: 0.5, 10, 0.02, 0.2). Recomputed with the event stats on every engagement.
 - **`myContributions {kind?, limit ≤ 100, before_id?}`** (bearer): the caller's engagements newest first, each with `event {id, title, year, category, available}` and its `points`, plus `totals` per kind `{count, points, today, cap}` and the user row. An event the caller can no longer see (removed, gated) keeps the row with `title: null, available: false`, so gated text never leaks through the history.
 - **`leaderboard {period: week|month|all, kind, limit ≤ 100}`** (`_jadavil_leaderboard.php`): sums `jdv_points_ledger` from the period start (weeks start Monday 00:00 UTC; all-time + all kinds reads `jdv_profiles.points`), skipping hidden readers and zero totals. Rows `{rank, name, points, total, me?}` never carry user ids. The top list is cached in `jdv_leaderboard_cache` (migration 5) for `$JADAVIL_LEADERBOARD_TTL` seconds (default 600; a new week/month starts a fresh window). `me {rank, points, visible, in_top}` is always computed live.
 - **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
@@ -221,7 +231,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`: engagements in the app.
 - `docs/oauth_setup.md`: Google Cloud / Apple setup for sign-in.
 - `test/fixtures/today_12-26.json`: a real `today` answer from the PHP API (used by the model + Today tests).
-- `lib/pages/timeline.dart`: placeholder until Phase 5.
+- `lib/pages/timeline.dart`, `lib/timeline/` (`timeline_item.dart`, `timeline_lod.dart`, `time_axis.dart`), `lib/services/timeline_service.dart`, `tools/admin/_jadavil_timeline.php`: the timeline.
 - `lib/pages/calendar_settings.dart`: Hijri ±day adjustment with live preview.
 - `lib/pages/about.dart`, `lib/pages/onboarding.dart`: static pages.
 - `lib/calendar/hijri.dart`, `lib/calendar/date_format.dart`: calendar arithmetic + formatting.

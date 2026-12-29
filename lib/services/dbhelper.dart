@@ -234,6 +234,29 @@ class DBHelper {
     return [for (final r in rows) _decode(r)];
   }
 
+  /// Cached dated events between two JDNs, most relevant first (the
+  /// timeline's offline fallback).
+  Future<List<HistEvent>> eventsInJdnRange(int start, int end, {int limit = 300}) async {
+    final db = await _open();
+    List<Map<String, Object?>> rows;
+    if (db == null) {
+      rows = _memEvents.values.where((r) {
+        final j = r['jdn'] as int?;
+        return j != null && j >= start && j <= end;
+      }).toList()
+        ..sort((a, b) => (b['relevance'] as double).compareTo(a['relevance'] as double));
+      if (rows.length > limit) rows = rows.sublist(0, limit);
+    } else {
+      rows = await db.query('events',
+          columns: ['payload'],
+          where: 'jdn BETWEEN ? AND ?',
+          whereArgs: [start, end],
+          orderBy: 'relevance DESC, selected DESC, id',
+          limit: limit);
+    }
+    return [for (final r in rows) _decode(r)];
+  }
+
   Future<HistEvent?> eventById(int id) async {
     final db = await _open();
     if (db == null) {
