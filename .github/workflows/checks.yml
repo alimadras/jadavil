@@ -27,6 +27,8 @@ jobs:
             run: flutter test --timeout 30s test/auth_test.dart
           - name: engagements
             run: flutter test --timeout 30s test/engagement_test.dart
+          - name: leaderboard
+            run: flutter test --timeout 30s test/leaderboard_test.dart
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4

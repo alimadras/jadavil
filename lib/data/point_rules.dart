@@ -38,3 +38,36 @@ const kAltDatesPerEventMax = 3;
 
 /// How many years back "I was there" is offered (server default: same).
 const kWitnessYears = 100;
+
+/// Badge tiers by all-time points, lowest first. Shown on the leaderboard
+/// and the account page.
+class BadgeTier {
+  const BadgeTier(this.minPoints, this.name, this.meaning);
+  final int minPoints;
+  final String name;
+  final String meaning;
+}
+
+const kBadgeTiers = <BadgeTier>[
+  BadgeTier(0, 'Taalib', 'student'),
+  BadgeTier(100, 'Kaatib', 'scribe'),
+  BadgeTier(500, 'Raawi', 'narrator'),
+  BadgeTier(2000, 'Muhaqqiq', 'verifier'),
+  BadgeTier(10000, 'Muarrikh', 'historian'),
+];
+
+BadgeTier badgeFor(int totalPoints) {
+  var t = kBadgeTiers.first;
+  for (final b in kBadgeTiers) {
+    if (totalPoints >= b.minPoints) t = b;
+  }
+  return t;
+}
+
+/// The next tier and the points still needed, or null at the top.
+({BadgeTier tier, int needed})? nextBadge(int totalPoints) {
+  for (final b in kBadgeTiers) {
+    if (b.minPoints > totalPoints) return (tier: b, needed: b.minPoints - totalPoints);
+  }
+  return null;
+}

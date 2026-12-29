@@ -29,6 +29,7 @@
 //                        comment / witness; awards points (bearer)
 //   myEngagements     -> the caller's engagements on one event (bearer)
 //   discussion        -> public comments + testimonies of one event
+//   leaderboard       -> top readers per period / kind (+ the caller's rank)
 
 declare(strict_types=1);
 
@@ -165,6 +166,7 @@ require_once __DIR__ . '/admin/_jadavil_candidates.php';
 require_once __DIR__ . '/admin/_jadavil_events.php';
 require_once __DIR__ . '/admin/_jadavil_auth.php';
 require_once __DIR__ . '/admin/_jadavil_engage.php';
+require_once __DIR__ . '/admin/_jadavil_leaderboard.php';
 
 /** Signed-in user row or 401. */
 function require_user(): array {
@@ -184,7 +186,8 @@ try {
         $admin = require_admin();
         $tables = [];
         foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people',
-                  'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats'] as $t) {
+                  'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats',
+                  'jdv_leaderboard_cache'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
@@ -285,6 +288,14 @@ try {
         } catch (EngageError $e) {
             fail(404, 'not_found');
         }
+    }
+
+    case 'leaderboard': {
+        $period = $body['period'] ?? 'all';
+        $kind = $body['kind'] ?? 'all';
+        if (!in_array($period, LEADERBOARD_PERIODS, true)) fail(400, 'field:period');
+        if (!is_string($kind) || !array_key_exists($kind, LEADERBOARD_KINDS)) fail(400, 'field:kind');
+        ok(jdv_leaderboard(current_user_row(), $period, $kind, in_int($body, 'limit', 1, LEADERBOARD_TOP, LEADERBOARD_TOP)));
     }
 
     case 'signOut': {

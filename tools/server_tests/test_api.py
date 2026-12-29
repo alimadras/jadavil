@@ -167,6 +167,7 @@ class ApiTest(unittest.TestCase):
             f"$JADAVIL_SEED_TOKEN = {php_str(SEED_TOKEN)};\n"
             "$JADAVIL_ADMIN_USER_IDS = [1];\n"
             "$JADAVIL_REFRESH_LAG = 0;\n"
+            "$JADAVIL_LEADERBOARD_TTL = 0;\n"
             "$JADAVIL_GOOGLE_OAUTH_CLIENT_IDS = ['web-client'];\n"
             "$JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];\n"
             f"$JADAVIL_GOOGLE_TOKENINFO_URL = {php_str(idp + '/tokeninfo')};\n"
@@ -762,6 +763,97 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(r["results"][0]["error"], "not_found")
         self.assertEqual(self.call({"op": "discussion", "event_id": gid})[0], 404)
         self.assertEqual(self.call({"op": "myEngagements", "event_id": gid}, token=PLAIN_TOKEN)[0], 404)
+
+    # ---- leaderboard ----
+
+    HIDDEN_TOKEN = "9a" * 32
+
+    def seed_board(self):
+        self.sql(
+            "DELETE FROM jdv_points_ledger; UPDATE jdv_profiles SET points = 0;"
+            "DELETE FROM jdv_leaderboard_cache;"
+            "INSERT IGNORE INTO users (id, google_sub, display_name) VALUES "
+            "(10,'g-10','Fatema Saifuddin'),(11,'g-11','Husain Ali Bhai'),"
+            "(12,'g-12','Hidden Person'),(13,'g-13','Old Timer');"
+            f"INSERT IGNORE INTO auth_tokens (token, user_id) VALUES ('{self.HIDDEN_TOKEN}', 12);"
+            "INSERT INTO jdv_profiles (user_id, leaderboard_visible) VALUES (10,1),(11,1),(12,0),(13,1),(2,1) "
+            "ON DUPLICATE KEY UPDATE leaderboard_visible = VALUES(leaderboard_visible), alias = NULL;"
+            "INSERT INTO jdv_points_ledger (user_id, kind, reason, points, created_at) VALUES "
+            "(10,'translation','base',50,UTC_TIMESTAMP()),(11,'verdict','base',50,UTC_TIMESTAMP()),"
+            "(12,'comment','base',500,UTC_TIMESTAMP()),(13,'comment','base',300,'2000-01-01 00:00:00'),"
+            "(2,'relevance','base',5,UTC_TIMESTAMP());"
+            "UPDATE jdv_profiles p SET points = (SELECT COALESCE(SUM(points),0) FROM jdv_points_ledger l "
+            "WHERE l.user_id = p.user_id);")
+
+    def board(self, token=None, **q):
+        status, body = self.call({"op": "leaderboard", **q}, token=token)
+        self.assertEqual(status, 200, body)
+        return body
+
+    def test_40_leaderboard_all_time(self):
+        self.seed_board()
+        b = self.board()
+        rows = [(r["rank"], r["name"], r["points"]) for r in b["rows"]]
+        self.assertEqual(rows, [(1, "Old T.", 300), (2, "Fatema S.", 50), (2, "Husain B.", 50), (4, "Plain", 5)])
+        self.assertIsNone(b["me"])
+        self.assertNotIn("user_id", b["rows"][0])
+        # The caller is marked, and keeps their rank past the limit.
+        b = self.board(token=PLAIN_TOKEN, limit=1)
+        self.assertEqual(len(b["rows"]), 1)
+        self.assertEqual((b["me"]["rank"], b["me"]["points"], b["me"]["visible"]), (4, 5, True))
+        self.assertTrue(self.board(token=PLAIN_TOKEN)["rows"][3].get("me"))
+        # Hidden: absent, no rank, but sees their own points.
+        hid = self.board(token=self.HIDDEN_TOKEN)
+        self.assertNotIn("Hidden P.", [r["name"] for r in hid["rows"]])
+        self.assertEqual((hid["me"]["rank"], hid["me"]["visible"], hid["me"]["points"]), (None, False, 500))
+        # An alias replaces the name.
+        self.sql("UPDATE jdv_profiles SET alias = 'Kaatib' WHERE user_id = 10")
+        self.assertIn("Kaatib", [r["name"] for r in self.board()["rows"]])
+        self.assertEqual(self.call({"op": "leaderboard", "period": "year"})[0], 400)
+        self.assertEqual(self.call({"op": "leaderboard", "kind": "nope"})[0], 400)
+
+    def test_41_leaderboard_periods_and_kinds(self):
+        self.seed_board()
+        week = self.board(period="week")
+        self.assertEqual([(r["name"], r["points"]) for r in week["rows"]],
+                         [("Fatema S.", 50), ("Husain B.", 50), ("Plain", 5)])
+        self.assertTrue(week["since"].endswith("T00:00:00Z"))
+        self.assertEqual([r["name"] for r in self.board(period="month", kind="translators")["rows"]],
+                         ["Fatema S."])
+        self.assertEqual([r["name"] for r in self.board(period="all", kind="discussion")["rows"]], ["Old T."])
+        self.assertEqual(self.board(period="week", kind="supporters")["rows"], [])
+        me = self.board(token=PLAIN_TOKEN, period="week", kind="verifiers")["me"]
+        self.assertEqual((me["rank"], me["points"]), (None, 0))
+        # Totals ride along for the badge tier.
+        self.assertEqual(week["rows"][0]["total"], 50)
+
+    def test_42_leaderboard_cache(self):
+        self.seed_board()
+        cfg = self.root / "admin" / "db_config.php"
+        text = cfg.read_text()
+        cfg.write_text(text.replace("$JADAVIL_LEADERBOARD_TTL = 0;", "$JADAVIL_LEADERBOARD_TTL = 600;"))
+        try:
+            first = self.board(token=PLAIN_TOKEN)
+            self.sql("INSERT INTO jdv_points_ledger (user_id, kind, reason, points, created_at) "
+                     "VALUES (2,'relevance','bonus',995,UTC_TIMESTAMP());"
+                     "UPDATE jdv_profiles SET points = points + 995 WHERE user_id = 2;")
+            second = self.board(token=PLAIN_TOKEN)
+            self.assertEqual(second["rows"], first["rows"], "top list comes from the cache")
+            self.assertEqual(second["as_of"], first["as_of"])
+            self.assertEqual((second["me"]["points"], second["me"]["rank"]), (1000, 1), "own row is live")
+        finally:
+            cfg.write_text(text)
+        self.assertEqual(self.board()["rows"][0]["name"], "Plain")
+
+    def test_43_public_names(self):
+        self.seed_board()
+        me = self.call({"op": "me"}, token=self.HIDDEN_TOKEN)[1]["user"]
+        self.assertEqual(me["public_name"], "Hidden P.")
+        ev = self.visible_event("category='event' AND date_year < 1900")
+        self.engage([{"client_id": "pubname-1", "event_id": ev, "kind": "comment", "text": "hi"}],
+                    token=self.HIDDEN_TOKEN)
+        disc = self.call({"op": "discussion", "event_id": ev, "limit": 1})[1]["items"][0]
+        self.assertEqual(disc["author"], "Hidden P.")
 
 
 if __name__ == "__main__":

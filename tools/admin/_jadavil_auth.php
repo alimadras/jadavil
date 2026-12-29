@@ -193,6 +193,20 @@ function jdv_profile(int $userId): array {
     return fetch_one($get);
 }
 
+/**
+ * The name other readers see: the alias, else the first name and the
+ * initial of the last ("Ali M."), else "Reader". Never the full name or
+ * the email.
+ */
+function jdv_public_name(?string $alias, ?string $displayName): string {
+    if ($alias !== null && trim($alias) !== '') return trim($alias);
+    $parts = preg_split('/\s+/u', trim((string)$displayName), -1, PREG_SPLIT_NO_EMPTY);
+    if (!$parts) return 'Reader';
+    $name = $parts[0];
+    if (count($parts) > 1) $name .= ' ' . mb_strtoupper(mb_substr(end($parts), 0, 1, 'UTF-8'), 'UTF-8') . '.';
+    return $name;
+}
+
 /** The signed-in user as the app sees it. Never includes provider subjects. */
 function jdv_user_public(int $userId): array {
     $stmt = db()->prepare("SELECT id, email, display_name, google_sub, apple_sub FROM users WHERE id = ?");
@@ -213,6 +227,7 @@ function jdv_user_public(int $userId): array {
         'email' => $u['email'],
         'display_name' => $u['display_name'],
         'alias' => $p['alias'],
+        'public_name' => jdv_public_name($p['alias'], $u['display_name']),
         'has_google' => $u['google_sub'] !== null,
         'has_apple' => $u['apple_sub'] !== null,
         'points' => $points,
