@@ -50,11 +50,12 @@ class _HijriPickerDialogState extends State<_HijriPickerDialog> {
       title: const Text('Go to a Hijri date'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          SizedBox(
-            width: 72,
+          Expanded(
+            flex: 2,
             child: DropdownButtonFormField<int>(
               key: ValueKey('hijri_day_$_days'),
               initialValue: _day,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Day'),
               items: [for (var d = 1; d <= _days; d++) DropdownMenuItem(value: d, child: Text('$d'))],
               onChanged: (v) => setState(() => _day = v ?? _day),
@@ -62,6 +63,7 @@ class _HijriPickerDialogState extends State<_HijriPickerDialog> {
           ),
           const SizedBox(width: 10),
           Expanded(
+            flex: 5,
             child: DropdownButtonFormField<int>(
               key: const ValueKey('hijri_month'),
               initialValue: _month,

@@ -108,7 +108,9 @@ void main() {
     expect(requests.where((r) => r['op'] == 'range'), isNotEmpty);
     expect(requests.first['limit'], TimelineService.tileLimit);
 
-    for (var i = 0; i < 14 && find.text('A minor poet is born').evaluate().isEmpty; i++) {
+    for (var i = 0;
+        i < 14 && tester.widget<Text>(find.byKey(const ValueKey('tl_range'))).data != '1453';
+        i++) {
       await tester.tap(find.byKey(const ValueKey('tl_zoom_in')));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
