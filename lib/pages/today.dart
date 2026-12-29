@@ -24,7 +24,7 @@ import 'package:jadavil/widgets/year_scrubber.dart';
 /// [SyncService.loadDay]); pull to force a refresh.
 ///
 /// The default view is a **deck**: one card at a time with the call to
-/// action under it (relevant to me / not for me, plus translate, I was
+/// action under it (interesting / not interesting, plus translate, I was
 /// there, not true, other date). Marking moves on to the next unmarked
 /// card; a progress bar counts the day's marks. The list view shows the
 /// whole day at once. Everything else (comments, sources, stars) is on the
@@ -54,9 +54,8 @@ class _TodayState extends State<Today> {
   /// Only the gated Fatimid events (approved readers, main Today page).
   bool _fatimidOnly = false;
 
-  /// General events in the daily deck: the most relevant ones. Every Fatimid
-  /// event of the day is in it too. The list view shows the whole day.
-  static const deckGeneral = 20;
+  /// How many of the day's most relevant events the small tiles show.
+  static const topCount = 20;
   final _deck = PageController();
   int _page = 0;
   bool _loading = true;
@@ -137,9 +136,8 @@ class _TodayState extends State<Today> {
   List<HistEvent> get _shown {
     final l = _all;
     if (_listView) return l;
-    final fatimid = [for (final e in l) if (e.section == 'fatimid') e];
-    final general = [for (final e in l) if (e.section != 'fatimid') e];
-    return [...fatimid, ...topRelevant(general, count: deckGeneral)]..sort(compareChronological);
+    // The deck holds the whole day (after the filters): every card can be marked.
+    return [...l]..sort(compareChronological);
   }
 
   bool get _fatimidFilter =>
@@ -271,9 +269,6 @@ class _TodayState extends State<Today> {
     }
     final marked = shown.where((e) => _marks.containsKey(e.id)).length;
     final fatimidCount = _events.where((e) => e.section == 'fatimid').length;
-    final dayTotal = _all.length;
-    final capped = !_listView && dayTotal > shown.length;
-    final deckFatimid = shown.where((e) => e.section == 'fatimid').length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -396,29 +391,6 @@ class _TodayState extends State<Today> {
                   style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
             ]),
           ),
-        if (capped)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 2),
-            child: Row(children: [
-              Expanded(
-                child: Text(
-                  deckFatimid > 0
-                      ? 'All $deckFatimid Fatimid + the ${shown.length - deckFatimid} most relevant of $dayTotal events'
-                      : 'The ${shown.length} most relevant of $dayTotal events',
-                  key: const ValueKey('today_capped'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, color: AppColors.onSurfaceMuted),
-                ),
-              ),
-              TextButton(
-                key: const ValueKey('today_show_all'),
-                style: TextButton.styleFrom(visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 12)),
-                onPressed: () => setState(() => _listView = true),
-                child: const Text('Show all'),
-              ),
-            ]),
-          ),
         if (_error != null && _events.isNotEmpty) const _OfflineBanner(),
         Expanded(
           child: RefreshIndicator(
@@ -513,7 +485,7 @@ class _TodayState extends State<Today> {
               ),
             ]),
             TopRelevantStrip(
-              events: topRelevant(shown, except: e.id),
+              events: topRelevant(shown, except: e.id, count: topCount),
               marked: _marks.keys.toSet(),
               onTap: (t) {
                 final j = shown.indexWhere((x) => x.id == t.id);

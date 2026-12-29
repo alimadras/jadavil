@@ -16,11 +16,11 @@ import 'package:jadavil/widgets/engage_sheets.dart';
 const kRelevantScore = 5;
 const kNotRelevantScore = 1;
 
-/// Whether a stored relevance score reads as "relevant to me".
+/// Whether a stored relevance score reads as "interesting".
 bool isRelevantScore(int s) => s >= 4;
 
 /// The home screen's call to action under each card: the main choice
-/// (relevant to me / not for me) and quick icons for translate, I was there,
+/// (interesting / not interesting) and quick icons for translate, I was there,
 /// not true and another date. Comments, sources and the rest stay on the
 /// event page. [onMarked] runs after a relevance mark, so the deck can move
 /// on to the next card.
@@ -113,7 +113,7 @@ class _QuickEngageState extends State<QuickEngage> {
   Future<void> _mark(int score) async {
     if (!await _signedIn() || !mounted) return;
     final ok = await _submit(EngageKind.relevance, {'score': score},
-        isRelevantScore(score) ? 'Marked relevant' : 'Marked not for you', quiet: true);
+        isRelevantScore(score) ? 'Marked interesting' : 'Marked not interesting', quiet: true);
     if (ok) widget.onMarked?.call(score);
   }
 
@@ -163,12 +163,12 @@ class _QuickEngageState extends State<QuickEngage> {
                 textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
               icon: Icon(notRelevant ? Icons.thumb_down : Icons.thumb_down_outlined, size: 18),
-              label: const Text('Not for me', maxLines: 1, overflow: TextOverflow.ellipsis),
+              label: const Text('Not interesting', maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
-            flex: 3,
+            flex: 2,
             child: FilledButton.icon(
               key: ValueKey('mark_relevant_${widget.event.id}'),
               onPressed: _busy ? null : () => _mark(kRelevantScore),
@@ -178,7 +178,7 @@ class _QuickEngageState extends State<QuickEngage> {
                 textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
               ),
               icon: Icon(relevant ? Icons.check_circle : Icons.thumb_up_alt_outlined, size: 18),
-              label: Text(relevant ? 'Relevant to me' : 'Mark relevant', maxLines: 1, overflow: TextOverflow.ellipsis),
+              label: const Text('Interesting', maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
         ]),

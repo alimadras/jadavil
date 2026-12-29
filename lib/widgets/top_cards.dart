@@ -32,7 +32,7 @@ class TopRelevantStrip extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Padding(
         padding: EdgeInsets.fromLTRB(4, 6, 4, 6),
-        child: Text('TOP RELEVANT TODAY',
+        child: Text('MOST RELEVANT TODAY',
             style: TextStyle(fontSize: 11, letterSpacing: 1.1, fontWeight: FontWeight.w700, color: AppColors.accent)),
       ),
       SizedBox(
