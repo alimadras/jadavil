@@ -200,6 +200,17 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(r.status, 204)
             self.assertEqual(r.headers["Access-Control-Allow-Origin"], "*")
 
+    def test_01a_missing_key_is_a_config_error(self):
+        cfg = self.root / "admin" / "db_config.php"
+        text = cfg.read_text()
+        cfg.write_text(text.replace(f"$JADAVIL_API_KEY = {php_str(API_KEY)};", ""))
+        try:
+            status, body = self.call({"op": "ping"})
+        finally:
+            cfg.write_text(text)
+        self.assertEqual((status, body["error"], body["missing"]), (500, "server_config", "JADAVIL_API_KEY"))
+        self.assertEqual(self.call({"op": "ping"})[0], 200)
+
     def test_01b_admin_check(self):
         status, body = self.call({"op": "adminCheck"})
         self.assertEqual((status, body["by"]), (200, "seed-token"))

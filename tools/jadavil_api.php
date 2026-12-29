@@ -125,9 +125,16 @@ function in_enum_list(array $b, string $k, array $allowed): array {
 // ---- auth + parse ----------------------------------------------------------
 
 global $JADAVIL_API_KEY;
+// A missing key is a deploy problem, not a client one: say so (500
+// server_config) instead of a 401 that looks like a wrong client key.
+// Common causes: the Jadavil block was not appended to
+// horizons/admin/db_config.php, or it sits after a `return` or after a
+// closing PHP tag (anything after that tag is plain text, not code).
+if (!isset($JADAVIL_API_KEY) || !is_string($JADAVIL_API_KEY) || $JADAVIL_API_KEY === '') {
+    fail(500, 'server_config', ['missing' => 'JADAVIL_API_KEY']);
+}
 $provided = $_SERVER['HTTP_X_API_KEY'] ?? '';
-if (!is_string($JADAVIL_API_KEY) || $JADAVIL_API_KEY === ''
-    || !is_string($provided) || !hash_equals($JADAVIL_API_KEY, $provided)) {
+if (!is_string($provided) || !hash_equals($JADAVIL_API_KEY, $provided)) {
     fail(401, 'auth');
 }
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail(405, 'method');
