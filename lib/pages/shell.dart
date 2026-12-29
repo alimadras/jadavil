@@ -5,6 +5,8 @@ import 'package:jadavil/calendar/hijri.dart';
 import 'package:jadavil/pages/about.dart';
 import 'package:jadavil/pages/account.dart';
 import 'package:jadavil/pages/sign_in.dart';
+import 'package:jadavil/pages/submit_event.dart';
+import 'package:jadavil/pages/support.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/pages/calendar_settings.dart';
 import 'package:jadavil/pages/leaderboard.dart';
@@ -95,6 +97,12 @@ class _ShellState extends State<Shell> {
                 builder: (context, _) => AuthService.instance.signedIn
                     ? Column(mainAxisSize: MainAxisSize.min, children: [
                         _NavTile(
+                          icon: Icons.add_circle_outline,
+                          label: 'Submit an event',
+                          selected: false,
+                          onTap: () => _openPage(const SubmitEventPage()),
+                        ),
+                        _NavTile(
                           icon: Icons.history_edu_outlined,
                           label: 'My contributions',
                           selected: false,
@@ -113,6 +121,12 @@ class _ShellState extends State<Shell> {
                         selected: false,
                         onTap: () => _openPage(const SignInPage()),
                       ),
+              ),
+              _NavTile(
+                icon: Icons.volunteer_activism_outlined,
+                label: 'Support Jadavil',
+                selected: false,
+                onTap: () => _openPage(const SupportPage()),
               ),
               _NavTile(
                 icon: Icons.calendar_month_outlined,

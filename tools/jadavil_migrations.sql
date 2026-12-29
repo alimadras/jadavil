@@ -386,6 +386,43 @@ CREATE TABLE IF NOT EXISTS jdv_admin_log (
   KEY idx_at (at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 8: readers' event submissions and support purchases (Phase 6).
+
+-- One row per submitted event. The event itself waits in
+-- jdv_seed_candidates (origin 'reader'); this row links it to its author,
+-- makes the submit idempotent (client_id) and guards the points.
+CREATE TABLE IF NOT EXISTS jdv_submissions (
+  id             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id        INT UNSIGNED NOT NULL,
+  client_id      VARCHAR(64)  NOT NULL,
+  candidate_id   BIGINT UNSIGNED NOT NULL,
+  note           VARCHAR(500) NULL,       -- admin's reason, shown to the author
+  paid_submit    TINYINT      NOT NULL DEFAULT 0,
+  paid_approved  TINYINT      NOT NULL DEFAULT 0,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_client (user_id, client_id),
+  UNIQUE KEY uniq_candidate (candidate_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Support purchases. order_id is the store's order (or the mock's), so a
+-- retried purchase never pays twice.
+CREATE TABLE IF NOT EXISTS jdv_support (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id       INT UNSIGNED NOT NULL,
+  tier          VARCHAR(32)  NOT NULL,
+  provider      VARCHAR(16)  NOT NULL,    -- mock | play | apple
+  order_id      VARCHAR(128) NOT NULL,
+  amount_cents  INT          NOT NULL,
+  currency      CHAR(3)      NOT NULL DEFAULT 'USD',
+  points        INT          NOT NULL,
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_order (provider, order_id),
+  KEY idx_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;

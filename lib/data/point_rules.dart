@@ -71,3 +71,8 @@ BadgeTier badgeFor(int totalPoints) {
   }
   return null;
 }
+
+/// Submitting an event (server POINT_RULES['submit']): on submit, and the
+/// bonus when an editor publishes it.
+const kSubmitPoints = 10;
+const kSubmitApprovalBonus = 25;
