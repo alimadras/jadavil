@@ -61,7 +61,7 @@ class EventCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: compact ? 14.5 : 16,
                   height: 1.3,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w400,
                   color: AppColors.onSurface,
                 ),
               ),

@@ -163,4 +163,30 @@ void main() {
     expect(w['basis'], 'western');
     expect(CalendarService.instance.todayBasis.value, TodayBasis.western);
   });
+  testWidgets('the deck runs through time; the scrubber jumps to a year', (tester) async {
+    await pumpDeck(tester);
+    final dated = [
+      for (final e in fixture)
+        if ((e['date'] as Map)['recurring'] != true && (e['date'] as Map)['jdn'] != null) e,
+    ]..sort((a, b) => ((a['date'] as Map)['jdn'] as int).compareTo((b['date'] as Map)['jdn'] as int));
+    final hasObservance = dated.length < fixture.length;
+    final scrub = find.byKey(const ValueKey('year_scrubber'));
+    expect(scrub, findsOneWidget);
+    final box = tester.getRect(scrub);
+
+    await tester.tapAt(Offset(box.right - 2, box.center.dy));
+    await tester.pumpAndSettle();
+    expect(current(tester), dated.last['id'], reason: 'right end = the newest event');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('scrubber_year'))).data,
+        '${(dated.last['date'] as Map)['display_year']}');
+
+    await tester.tapAt(Offset(box.left + 2, box.center.dy));
+    await tester.pumpAndSettle();
+    if (hasObservance) {
+      expect(tester.widget<Text>(find.byKey(const ValueKey('scrubber_year'))).data, 'Every year',
+          reason: 'observances come first');
+    } else {
+      expect(current(tester), dated.first['id'], reason: 'left end = the oldest event');
+    }
+  });
 }
