@@ -407,3 +407,64 @@ function jdv_event_discussion(?array $user, int $eventId, int $limit, int $befor
     foreach (array_slice($rows, 0, $limit) as $r) $out[] = jdv_engagement_public($r, false);
     return ['items' => $out, 'more' => $more];
 }
+
+/**
+ * op myContributions {kind?, limit, before_id?}: the caller's engagements,
+ * newest first (keyset on id), each with its event's title and the points
+ * it earned, plus totals per kind and today's points against each cap.
+ * An event the caller can no longer see (removed, or a gated section) keeps
+ * the row but loses its title: gated text never leaks through history.
+ */
+function jdv_my_contributions(array $user, ?string $kind, int $limit, int $beforeId): array {
+    $uid = (int)$user['id'];
+    $sections = jdv_allowed_sections($user);
+    $vis = "e.status IN (" . jdv_placeholders(count(EVENT_STATUSES_VISIBLE)) . ")
+            AND e.section IN (" . jdv_placeholders(count($sections)) . ")";
+    $kindSql = $kind === null ? '' : ' AND g.kind = ?';
+    $stmt = db()->prepare(
+        "SELECT g.id, g.event_id, g.kind, g.ukey, g.score, g.body, g.lang, g.extra, g.status,
+                DATE_FORMAT(g.created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at,
+                COALESCE((SELECT SUM(l.points) FROM jdv_points_ledger l WHERE l.engagement_id = g.id), 0) AS points,
+                CASE WHEN $vis THEN e.title END AS event_title,
+                CASE WHEN $vis THEN e.date_display_year END AS event_year,
+                CASE WHEN $vis THEN e.category END AS event_category
+           FROM jdv_engagements g
+           LEFT JOIN jdv_events e ON e.id = g.event_id
+          WHERE g.user_id = ? AND g.id < ?$kindSql
+          ORDER BY g.id DESC LIMIT ?");
+    $visBinds = array_merge(EVENT_STATUSES_VISIBLE, $sections);
+    $visTypes = str_repeat('s', count($visBinds));
+    $binds = array_merge($visBinds, $visBinds, $visBinds, [$uid, $beforeId],
+        $kind === null ? [] : [$kind], [$limit + 1]);
+    jdv_bind($stmt, $visTypes . $visTypes . $visTypes . 'ii' . ($kind === null ? '' : 's') . 'i', $binds);
+    $rows = fetch_all($stmt);
+    $more = count($rows) > $limit;
+    $items = [];
+    foreach (array_slice($rows, 0, $limit) as $r) {
+        $e = jdv_engagement_public($r, true);
+        $e['event'] = [
+            'id' => (int)$r['event_id'],
+            'title' => $r['event_title'],
+            'year' => $r['event_year'] === null ? null : (int)$r['event_year'],
+            'category' => $r['event_category'],
+            'available' => $r['event_title'] !== null,
+        ];
+        $items[] = $e;
+    }
+
+    $totals = [];
+    foreach (ENGAGE_KINDS as $k) $totals[$k] = ['count' => 0, 'points' => 0, 'today' => 0, 'cap' => POINT_RULES[$k]['cap']];
+    $c = db()->prepare("SELECT kind, COUNT(*) AS n FROM jdv_engagements WHERE user_id = ? GROUP BY kind");
+    $c->bind_param('i', $uid);
+    foreach (fetch_all($c) as $r) if (isset($totals[$r['kind']])) $totals[$r['kind']]['count'] = (int)$r['n'];
+    $p = db()->prepare(
+        "SELECT kind, SUM(points) AS p, SUM(CASE WHEN created_at >= UTC_DATE() THEN points ELSE 0 END) AS t
+           FROM jdv_points_ledger WHERE user_id = ? GROUP BY kind");
+    $p->bind_param('i', $uid);
+    foreach (fetch_all($p) as $r) {
+        if (!isset($totals[$r['kind']])) continue;
+        $totals[$r['kind']]['points'] = (int)$r['p'];
+        $totals[$r['kind']]['today'] = (int)$r['t'];
+    }
+    return ['items' => $items, 'more' => $more, 'totals' => $totals, 'user' => jdv_user_public($uid)];
+}

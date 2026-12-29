@@ -8,6 +8,7 @@ import 'package:jadavil/pages/sign_in.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/pages/calendar_settings.dart';
 import 'package:jadavil/pages/leaderboard.dart';
+import 'package:jadavil/pages/my_contributions.dart';
 import 'package:jadavil/pages/timeline.dart';
 import 'package:jadavil/pages/today.dart';
 import 'package:jadavil/services/calendar_service.dart';
@@ -92,12 +93,20 @@ class _ShellState extends State<Shell> {
               ListenableBuilder(
                 listenable: AuthService.instance,
                 builder: (context, _) => AuthService.instance.signedIn
-                    ? _NavTile(
-                        icon: Icons.account_circle_outlined,
-                        label: 'Account',
-                        selected: false,
-                        onTap: () => _openPage(const AccountPage()),
-                      )
+                    ? Column(mainAxisSize: MainAxisSize.min, children: [
+                        _NavTile(
+                          icon: Icons.history_edu_outlined,
+                          label: 'My contributions',
+                          selected: false,
+                          onTap: () => _openPage(const MyContributionsPage()),
+                        ),
+                        _NavTile(
+                          icon: Icons.account_circle_outlined,
+                          label: 'Account',
+                          selected: false,
+                          onTap: () => _openPage(const AccountPage()),
+                        ),
+                      ])
                     : _NavTile(
                         icon: Icons.login,
                         label: 'Sign in',

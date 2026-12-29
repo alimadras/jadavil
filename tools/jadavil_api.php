@@ -28,6 +28,7 @@
 //   engage {items[]}  -> relevance / verdict / alt_date / translation /
 //                        comment / witness; awards points (bearer)
 //   myEngagements     -> the caller's engagements on one event (bearer)
+//   myContributions   -> the caller's history, totals, today vs caps (bearer)
 //   discussion        -> public comments + testimonies of one event
 //   leaderboard       -> top readers per period / kind (+ the caller's rank)
 
@@ -277,6 +278,14 @@ try {
         } catch (EngageError $e) {
             fail(404, 'not_found');
         }
+    }
+
+    case 'myContributions': {
+        $u = require_user();
+        $kind = $body['kind'] ?? null;
+        if ($kind !== null && !in_array($kind, ENGAGE_KINDS, true)) fail(400, 'field:kind');
+        ok(jdv_my_contributions($u, $kind, in_int($body, 'limit', 1, 100, 50),
+            in_int($body, 'before_id', 1, PHP_INT_MAX, PHP_INT_MAX)));
     }
 
     case 'discussion': {
