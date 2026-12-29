@@ -200,6 +200,12 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(r.status, 204)
             self.assertEqual(r.headers["Access-Control-Allow-Origin"], "*")
 
+    def test_01b_admin_check(self):
+        status, body = self.call({"op": "adminCheck"})
+        self.assertEqual((status, body["by"]), (200, "seed-token"))
+        self.assertTrue(all(body["tables"].values()), body)
+        self.assertEqual(self.call({"op": "adminCheck"}, token=None)[0], 401)
+
     def test_02_submit_full_day(self):
         rows = self.rows
         inserted = 0
@@ -423,6 +429,28 @@ class ApiTest(unittest.TestCase):
         full, full_removed, _, _ = self.refresh_all()
         self.assertNotIn(gated, full + full_removed)
         self.assertIn(gone, full_removed)
+
+    def test_15_promote_cli(self):
+        """tools/wiki_seed/promote.py: --check and the publish loop."""
+        import promote
+        from fetch import Fetcher
+        env = {"JADAVIL_API_URL": self.url, "JADAVIL_API_KEY": API_KEY, "JADAVIL_ADMIN_TOKEN": SEED_TOKEN}
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            f = Fetcher(Path(self.root), min_interval=0.0)
+            self.assertEqual(promote.check(f)["by"], "seed-token")
+            fresh = [dict(copy.deepcopy(r), external_id=f"cli:{i}") for i, r in enumerate(
+                [r for r in self.rows if r.get("place")][:5])]
+            self.assertEqual(self.submit(fresh)[1]["inserted"], 5)
+            self.assertEqual(promote.promote_all(f, min_confidence=0, batch=2, log=lambda *_: None), 5)
+            self.assertEqual(promote.promote_all(f, min_confidence=0, log=lambda *_: None), 0)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 if __name__ == "__main__":
