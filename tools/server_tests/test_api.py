@@ -1156,7 +1156,7 @@ class ApiTest(unittest.TestCase):
             "SELECT c.id, c.status, e.status AS ev FROM jdv_seed_candidates c "
             f"LEFT JOIN jdv_events e ON e.id = c.merged_into WHERE c.id IN ({','.join(map(str, ids))})")}
         self.assertEqual(rows[ids[0]]["status"], "seeded")
-        self.assertIn(rows[ids[0]]["ev"], ("pending", "verified"))
+        self.assertEqual(rows[ids[0]]["ev"], "verified", "published means verified")
         self.assertEqual((rows[ids[1]]["status"], rows[ids[1]]["ev"]), ("seeded", "verified"))
         self.assertEqual(rows[ids[2]]["status"], "rejected")
         log = self.log_actions()

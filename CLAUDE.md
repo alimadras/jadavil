@@ -188,7 +188,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - Engagements on events the caller can't see (removed, gated) are `not_found`.
 - **Self-regulation** (`_jadavil_rules.php`, migration 6: `jdv_event_rules`, `jdv_votes`, `jdv_flags`). **Every threshold lives in `JDV_RULES`**; everything is recomputed on write for the one event touched (`jdv_apply_rules`), no cron.
   - Reader **weight**: under 3 days of Jadavil account (`jdv_profiles.created_at`) 0.25; otherwise 1 + 0.002 per point + 0.01 per day, capped at 5. Admins weigh 5.
-  - **Status**: verified when verdict weight ≥ 3 and ≥ 75% "true"; disputed when ≥ 40% "not true" or an other date passed; otherwise the status it was published with (`base_status`). A witness without a verdict counts as "true". `override_status` (set by the admin page) wins over everything.
+  - **Status: verified until shown untrue.** Every published event is `verified` (`promote_one`; migration 12 turned the old `pending` rows verified without bumping `updated_at`). It becomes **disputed** when verdict weight ≥ 3 with ≥ 40% "not true", or an other date passed, and returns to verified when that stops being so. A witness without a verdict counts as "true". `override_status` (set by the admin page, including `pending` = *Not yet verified*) wins over everything.
   - **Translations**: promoted when *other* readers' agreeing weight ≥ 2 (the author's vote never counts); the best per language is what readers see; the author gets +10 once (`promoted`, outside the daily cap).
   - **Other dates**: grouped by date; support = proposers' weights + agreeing votes; ≥ 3 shows it on the card and disputes the event.
   - **Flags**: a comment or testimony is hidden once flag weight ≥ 3 (`flag {engagement_id, reason: spam|abuse|off_topic|false}`, not your own).
@@ -223,7 +223,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **`promoteCandidates`** (admin) copies candidates into `jdv_events`:
   - It takes either explicit `ids`, or a filter: `origin`, `categories`, `min_confidence`, `require_place` (default true; observances are exempt), `statuses` (new/verified) and `month`+`day`, with `limit` ≤ 1000. Re-call it while `more` is true.
   - Rows without a usable date are never promoted.
-  - A verified candidate becomes a `verified` event; any other becomes `pending`.
+  - Every promoted candidate becomes a `verified` event (the seed queue has one *Publish selected* button).
   - Each promoted candidate becomes `seeded` with `merged_into` set. Re-promoting rebuilds that event's people and sources.
 - **Read ops** need the API key; the bearer is optional. They all return the same event payload: `{id, category, section, selected, title, summary, details, date{year, display_year, month, day, precision, calendar_origin, recurring, jdn, hijri{y,m,d}}, place, needs_location, people[], sources[], relevance, witness_count, engagement{relevance_votes, relevance_avg, verdict_true, verdict_false, alt_dates, translations, comments}, status, updated_at}`.
   - `today {month, day, basis: western|hijri, categories?, limit ≤ 500, offset}` returns `{total, events}`, ordered selected-first, then by relevance. Western basis includes recurring observances. For Hijri basis the client sends the Hijri day of its *adjusted* today.

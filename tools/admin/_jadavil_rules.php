@@ -20,7 +20,9 @@ const JDV_RULES = [
     ],
     // Verified: enough weight and mostly "true". Disputed: enough weight and
     // a large "not true" share, or an other date that passed.
-    'verdict' => ['min_weight' => 3.0, 'verified_ratio' => 0.75, 'disputed_ratio' => 0.40],
+    // Every published event is verified; it turns disputed when readers'
+    // "not true" weight reaches min_weight and disputed_ratio of all verdicts.
+    'verdict' => ['min_weight' => 3.0, 'disputed_ratio' => 0.40],
     // A witness counts as a "true" verdict at this share of their weight,
     // unless they also said "not true".
     'witness_factor' => 1.0,
@@ -214,10 +216,9 @@ function jdv_apply_rules(int $eventId): string {
         $status = 'disputed';
     } elseif ($altPassed) {
         $status = 'disputed';
-    } elseif ($total >= $v['min_weight'] && $true / $total >= $v['verified_ratio']) {
-        $status = 'verified';
     } else {
-        $status = $rules['base_status'] === 'removed' ? 'pending' : $rules['base_status'];
+        // Verified by default: true until shown untrue.
+        $status = 'verified';
     }
 
     // ---- write, and bump the event only if what readers see changed ----

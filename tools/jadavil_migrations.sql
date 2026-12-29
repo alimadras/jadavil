@@ -501,6 +501,16 @@ CREATE TABLE IF NOT EXISTS jdv_guests (
   KEY idx_ip (ip_hash, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 12: published events are verified until readers say "not true".
+-- Events still "pending" from before become verified, except where an editor
+-- set pending as an override. updated_at is kept, so phones are not made to
+-- re-download every event (their cached days refresh within 12 hours).
+UPDATE jdv_events e LEFT JOIN jdv_event_rules r ON r.event_id = e.id
+   SET e.status = 'verified', e.updated_at = e.updated_at
+ WHERE e.status = 'pending' AND (r.override_status IS NULL OR r.override_status <> 'pending');
+UPDATE jdv_event_rules SET base_status = 'verified' WHERE base_status = 'pending';
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;

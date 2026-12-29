@@ -325,7 +325,9 @@ function jdv_src_str(array $s, string $k, int $max): ?string {
 
 /** Copy one candidate row into jdv_events (+ children). Returns the event id. */
 function promote_one(array $c): int {
-    $status = $c['status'] === 'verified' ? 'verified' : 'pending';
+    // Published means verified: an event stays verified until readers say
+    // "not true" (JDV_RULES['verdict']), or an editor overrides it.
+    $status = 'verified';
     $stmt = db()->prepare(
         "INSERT INTO jdv_events
            (external_id, candidate_id, origin, category, section, selected, lang, title, summary, details,

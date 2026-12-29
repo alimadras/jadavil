@@ -28,9 +28,8 @@ jdv_admin_head('Events', 'events');
   <input type="text" name="q" placeholder="Event id or title" value="<?= h($q) ?>">
   <button class="btn">Find</button>
 </form>
-<p class="muted">Verified needs verdict weight ≥ <?= h(JDV_RULES['verdict']['min_weight']) ?> and ≥ <?= h(JDV_RULES['verdict']['verified_ratio'] * 100) ?>% true;
-  disputed at ≥ <?= h(JDV_RULES['verdict']['disputed_ratio'] * 100) ?>% not true, or an other date backed by ≥ <?= h(JDV_RULES['alt_date']['min_weight']) ?>.
-  An override wins over all of it until cleared.</p>
+<p class="muted">Every published event is verified. It turns disputed when readers' "not true" weight reaches <?= h(JDV_RULES['verdict']['min_weight']) ?>
+  and is ≥ <?= h(JDV_RULES['verdict']['disputed_ratio'] * 100) ?>% of all verdicts, or an other date backed by ≥ <?= h(JDV_RULES['alt_date']['min_weight']) ?> passes. An override wins over both.</p>
 <table>
   <tr><th>Event</th><th>Status</th><th>True / not true</th><th>Other dates</th><th>Override</th></tr>
   <?php foreach ($rows as $r): $alts = json_decode((string)$r['alt_dates'], true) ?: []; ?>
