@@ -170,6 +170,8 @@ void main() {
     expect(requests.last.body['leaderboard_visible'], isFalse);
     expect(find.text('Hidden'), findsOneWidget);
 
+    // The save snackbar sits over the bottom of the page.
+    ScaffoldMessenger.of(tester.element(find.byType(AccountPage))).removeCurrentSnackBar();
     await tester.ensureVisible(find.text('Sign out'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sign out'));
