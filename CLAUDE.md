@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in (✅), engagements, points · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
+Jadavil ("جداول — tables of my story") is a self-regulating "this day in history" app. It is built on the same framework, stack and design language as **Lisanish v2** (`alimadras/lisanish-v2`): when a pattern is missing here, copy it from there. The full roadmap is in `docs/plan.md`. Phases: 1 scaffold + calendar ✅ · 2 Wikipedia seed (scraper ✅, `submitCandidates` ✅, `promoteCandidates`/`today`/`event`/`refresh` ✅) + read-only cards (Today page ✅) · 3 sign-in ✅, engagements + points ✅, My contributions, leaderboard · 4 self-regulation + admin · 5 zoomable timeline · 6 support + submit + leaderboard · 7 document parser · 8 gated Fatimid section · 9 real billing.
 
 ## Toolchain
 
@@ -16,7 +16,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `fvm flutter pub get`
 - `fvm flutter run -d chrome --dart-define=JADAVIL_API_KEY=<key> --dart-define=GOOGLE_OAUTH_CLIENT_ID=<id>`: the defines are compile-time (`String.fromEnvironment`), so pass them on every target once the sync and auth layers land (Phase 2/3). Phase 1 needs none.
 - `fvm flutter analyze lib test`
-- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart`
+- `fvm flutter test test/hijri_test.dart test/shell_smoke_test.dart test/event_model_test.dart test/today_page_test.dart test/auth_test.dart test/engagement_test.dart`
 - `JAVA_HOME=<jdk17> fvm flutter build apk --release --dart-define=...`
 
 ## Architecture
@@ -31,6 +31,16 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `AuthUser` carries `points`, `rank` (null when hidden), `alias`, `leaderboardVisible`, `fatimidAccess`; `publicName` = alias, else name, else the email's local part. Never show provider subjects.
 - Drawer: the header shows the reader's name and points; the tile is **Sign in** or **Account** (alias, leaderboard visibility, sign out). Alias rules (`AccountPageRules`) mirror the server: 2–40 characters, no `<` `>` or control characters, '' clears it.
 - Tests set `AuthService.instance.googleIdTokenOverride` / `appleCredentialOverride` instead of the platform sheets, and call `resetForTest()`.
+
+### Engagements (`lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`)
+- Kinds: `relevance` (1–5), `verdict` (true/false, optional source), `alt_date` (date + required source), `translation` (per language), `comment`, `witness` ("I was there", optional testimony; only non-recurring events from the last `kWitnessYears` = 100 years).
+- **Local-first.** `submit` writes the reader's row to `mine` (shown at once) and queues it in `outbox`, then `drain()` sends `engage` batches (≤ 50). A queue row is deleted only after the server answered for it; network failures keep it. Drained after each action, on sign-in, at boot and on `AppLifecycleState.paused`. Sign-out drains, then clears `mine` + `outbox`.
+- Queue rows are keyed by **okey** `event:kind:ukey`: one relevance / verdict / witness per event and one translation per language, so an offline edit replaces the queued one. Comments and alternate dates get their own (client id).
+- **A re-send replaces the server row**: always send the kind's full state (e.g. the verdict with its source), never a partial patch.
+- Item errors (`limit`, `same_date`, `not_recent`, `not_found`, `field:*`) drop that item and reload `mine` from `myEngagements`; the rest of the batch stands.
+- Points: `point_rules.dart` mirrors the server's `POINT_RULES` only to show an optimistic "+N". Every `engage` answer carries the user row, which goes to `AuthService.applyServerUser`. **Change both rule tables together.**
+- `EngagePanel` sits at the bottom of `EventDetailPage` ("Your take"): counters, stars, verdict chips, Other date, Translate, I was there, and the discussion (`discussion` op). Any action takes a signed-out reader to `SignInPage` first. It reloads `mine` only when the sign-in state changes.
+- DB v2 added `outbox` and `mine` (non-destructive `onUpgrade`).
 
 ### Shell (`lib/pages/shell.dart`)
 - Scaffold and themed AppBar. The AppBar carries a Hijri date pill, which opens `CalendarSettingsPage`, and a `?` icon for the help sheet.
@@ -115,6 +125,13 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - `_jadavil_db.php` holds `db()`, `fetch_all`/`fetch_one`, `jdv_bind` and `jdv_is_list`.
   - Keep it **PHP 7.4 compatible**, because the host's version is unknown. CI tests 7.4 and 8.3.
 - **Sign-in ops** (`_jadavil_auth.php`): `authGoogle {idToken}` checks the token with Google's tokeninfo (`aud` in `$JADAVIL_GOOGLE_OAUTH_CLIENT_IDS`, falling back to Lisanish's `$GOOGLE_OAUTH_CLIENT_IDS`; `iss`; `exp`). `authApple {idToken, name?}` verifies the RS256 JWT against Apple's JWKS (cached a day in the temp dir, refetched on an unknown `kid`), with `aud` in `$JADAVIL_APPLE_OAUTH_CLIENT_IDS`. Both upsert `users` on `google_sub`/`apple_sub` (a later Apple sign-in without a name keeps the stored one), create the `jdv_profiles` row (migration 3: alias, leaderboard_visible, points, fatimid_access) and return `{token, user}`. `me`, `updateProfile {alias?, leaderboard_visible?}` and `signOut` (revokes only that token) need the bearer. `user` never includes provider subjects. Errors name the failed check (`google_verify_aud`, `apple_verify_sig`, ...). Tests run a local fake tokeninfo/JWKS server and mint real RS256 tokens (`$JADAVIL_GOOGLE_TOKENINFO_URL` / `$JADAVIL_APPLE_JWKS_URL` overrides).
+- **Engagement ops** (`_jadavil_engage.php`, migration 4: `jdv_engagements`, `jdv_points_ledger`, `jdv_event_stats`).
+  - `engage {items[]}` (bearer, ≤ 50): each item is validated and applied in its own transaction; `results[]` (in order) carry `ok` + `points` or an `error`. The answer also has `points_awarded` and the user row.
+  - One engagement row per (user, event, kind, ukey); a re-send replaces it. Points come from **`POINT_RULES`** (the single table: base, bonus, daily cap per kind). Each award is a ledger row unique on (engagement, reason: `base` | `bonus`), so retries and edits never pay twice; past the daily cap the row is written with 0 points. `jdv_profiles.points` is the ledger's running total.
+  - Alternate dates: Western or Hijri with a precision, recomputed to a JDN on the server, never the event's own date, at most 3 per reader per event. Sources need a title; links must be http(s). Texts drop control characters.
+  - Every engagement recomputes `jdv_event_stats` and bumps the event's `updated_at` (so `refresh` carries the new `engagement` counters and `witness_count`).
+  - `myEngagements {event_id}` (bearer) returns the caller's rows with their points. `discussion {event_id, limit, before_id}` (key only) returns visible comments and testimonies, newest first, with the author's public name only.
+  - Engagements on events the caller can't see (removed, gated) are `not_found`.
 - **`submitCandidates`** (batch ≤ 500) upserts `jdv_seed_candidates` on `external_id`:
   - Each row is validated on its own. Bad rows come back in `rejected` with an error, and the rest of the batch still lands.
   - The server recomputes `jdn` and the Hijri date with `_jadavil_calendar.php`, the **third calendar twin**, tested against `calendar_vectors.json`. A row whose numbers disagree is rejected.
@@ -129,7 +146,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
   - Rows without a usable date are never promoted.
   - A verified candidate becomes a `verified` event; any other becomes `pending`.
   - Each promoted candidate becomes `seeded` with `merged_into` set. Re-promoting rebuilds that event's people and sources.
-- **Read ops** need the API key; the bearer is optional. They all return the same event payload: `{id, category, section, selected, title, summary, details, date{year, display_year, month, day, precision, calendar_origin, recurring, jdn, hijri{y,m,d}}, place, needs_location, people[], sources[], relevance, witness_count, status, updated_at}`.
+- **Read ops** need the API key; the bearer is optional. They all return the same event payload: `{id, category, section, selected, title, summary, details, date{year, display_year, month, day, precision, calendar_origin, recurring, jdn, hijri{y,m,d}}, place, needs_location, people[], sources[], relevance, witness_count, engagement{relevance_votes, relevance_avg, verdict_true, verdict_false, alt_dates, translations, comments}, status, updated_at}`.
   - `today {month, day, basis: western|hijri, categories?, limit ≤ 500, offset}` returns `{total, events}`, ordered selected-first, then by relevance. Western basis includes recurring observances. For Hijri basis the client sends the Hijri day of its *adjusted* today.
   - `event {id}` returns the event, or 404.
   - `refresh {cursor, limit ≤ 1000}` returns `{events, removed[], cursor, more}`. It uses keyset pagination on `(updated_at, id)` with an opaque cursor (`''` means a full pull). Removed events come back as tombstones. It lags "now" by `$JADAVIL_REFRESH_LAG` seconds (default 30), so a row from a slow transaction can't slip behind a client's cursor.
@@ -164,6 +181,8 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - `lib/services/dbhelper.dart`, `lib/services/sync_service.dart`: local cache, HTTP.
 - `lib/services/auth_service.dart`, `lib/pages/sign_in.dart`, `lib/pages/account.dart`: sign-in state, sign-in page, account page.
 - `tools/admin/_jadavil_auth.php`: Google/Apple verification, users/tokens, `jdv_profiles`.
+- `tools/admin/_jadavil_engage.php`: engagement validation, `POINT_RULES`, ledger, stats, discussion.
+- `lib/services/engagement_service.dart`, `lib/widgets/engage_panel.dart`, `lib/widgets/engage_sheets.dart`, `lib/data/point_rules.dart`: engagements in the app.
 - `docs/oauth_setup.md`: Google Cloud / Apple setup for sign-in.
 - `test/fixtures/today_12-26.json`: a real `today` answer from the PHP API (used by the model + Today tests).
 - `lib/pages/timeline.dart`: placeholder until Phase 5.

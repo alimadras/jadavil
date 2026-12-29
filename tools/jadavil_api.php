@@ -25,6 +25,10 @@
 //   refresh           -> incremental sync (keyset cursor + tombstones)
 //   authGoogle/authApple -> verify ID token, return {token, user}
 //   me / updateProfile / signOut -> signed-in user (bearer)
+//   engage {items[]}  -> relevance / verdict / alt_date / translation /
+//                        comment / witness; awards points (bearer)
+//   myEngagements     -> the caller's engagements on one event (bearer)
+//   discussion        -> public comments + testimonies of one event
 
 declare(strict_types=1);
 
@@ -160,6 +164,7 @@ $op = is_string($body['op'] ?? null) ? $body['op'] : '';
 require_once __DIR__ . '/admin/_jadavil_candidates.php';
 require_once __DIR__ . '/admin/_jadavil_events.php';
 require_once __DIR__ . '/admin/_jadavil_auth.php';
+require_once __DIR__ . '/admin/_jadavil_engage.php';
 
 /** Signed-in user row or 401. */
 function require_user(): array {
@@ -178,7 +183,8 @@ try {
         // A 401 'unauthorized' means no token arrived at all (neither header).
         $admin = require_admin();
         $tables = [];
-        foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people'] as $t) {
+        foreach (['jdv_seed_candidates', 'jdv_events', 'jdv_places', 'jdv_people',
+                  'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
@@ -251,6 +257,34 @@ try {
     case 'updateProfile': {
         $u = require_user();
         ok(['user' => jdv_update_profile((int)$u['id'], $body)]);
+    }
+
+    // ---- engagements (bearer; points are awarded here only) ----
+
+    case 'engage': {
+        $u = require_user();
+        ok(jdv_engage($u, is_array($body['items'] ?? null) ? $body['items'] : []));
+    }
+
+    case 'myEngagements': {
+        $u = require_user();
+        $id = in_int($body, 'event_id', 1, PHP_INT_MAX);
+        try {
+            ok(['items' => jdv_my_engagements($u, $id)]);
+        } catch (EngageError $e) {
+            fail(404, 'not_found');
+        }
+    }
+
+    case 'discussion': {
+        $id = in_int($body, 'event_id', 1, PHP_INT_MAX);
+        $limit = in_int($body, 'limit', 1, 100, 30);
+        $before = in_int($body, 'before_id', 1, PHP_INT_MAX, PHP_INT_MAX);
+        try {
+            ok(jdv_event_discussion(current_user_row(), $id, $limit, $before));
+        } catch (EngageError $e) {
+            fail(404, 'not_found');
+        }
     }
 
     case 'signOut': {

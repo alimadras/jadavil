@@ -20,6 +20,7 @@ class HistEvent {
     required this.sources,
     required this.relevance,
     required this.witnessCount,
+    this.engagement = const EventEngagement(),
     required this.status,
     required this.updatedAt,
   });
@@ -39,6 +40,9 @@ class HistEvent {
   final List<Source> sources;
   final double relevance;
   final int witnessCount;
+
+  /// Community counters from the server (relevance marks, verdicts, ...).
+  final EventEngagement engagement;
   final EventStatus status;
   final String updatedAt;
 
@@ -84,6 +88,9 @@ class HistEvent {
         ],
         relevance: (j['relevance'] as num?)?.toDouble() ?? 0,
         witnessCount: (j['witness_count'] as num?)?.toInt() ?? 0,
+        engagement: j['engagement'] is Map
+            ? EventEngagement.fromJson((j['engagement'] as Map).cast<String, dynamic>())
+            : const EventEngagement(),
         status: EventStatus.parse(j['status'] as String?),
         updatedAt: j['updated_at'] as String? ?? '',
       );
@@ -104,8 +111,52 @@ class HistEvent {
         'sources': [for (final s in sources) s.toJson()],
         'relevance': relevance,
         'witness_count': witnessCount,
+        'engagement': engagement.toJson(),
         'status': status.name,
         'updated_at': updatedAt,
+      };
+}
+
+/// Server-side engagement counters of an event (`engagement` in the payload).
+class EventEngagement {
+  const EventEngagement({
+    this.relevanceVotes = 0,
+    this.relevanceAvg,
+    this.verdictTrue = 0,
+    this.verdictFalse = 0,
+    this.altDates = 0,
+    this.translations = 0,
+    this.comments = 0,
+  });
+
+  final int relevanceVotes;
+  final double? relevanceAvg;
+  final int verdictTrue;
+  final int verdictFalse;
+  final int altDates;
+  final int translations;
+  final int comments;
+
+  static int _i(Object? v) => (v as num?)?.toInt() ?? 0;
+
+  factory EventEngagement.fromJson(Map<String, dynamic> j) => EventEngagement(
+        relevanceVotes: _i(j['relevance_votes']),
+        relevanceAvg: (j['relevance_avg'] as num?)?.toDouble(),
+        verdictTrue: _i(j['verdict_true']),
+        verdictFalse: _i(j['verdict_false']),
+        altDates: _i(j['alt_dates']),
+        translations: _i(j['translations']),
+        comments: _i(j['comments']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'relevance_votes': relevanceVotes,
+        'relevance_avg': relevanceAvg,
+        'verdict_true': verdictTrue,
+        'verdict_false': verdictFalse,
+        'alt_dates': altDates,
+        'translations': translations,
+        'comments': comments,
       };
 }
 

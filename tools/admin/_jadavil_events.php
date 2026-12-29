@@ -43,8 +43,10 @@ const EVENT_SELECT =
             e.date_year, e.date_display_year, e.date_month, e.date_day, e.date_precision,
             e.date_calendar, e.recurring, e.jdn, e.hijri_year, e.hijri_month, e.hijri_day,
             e.place_id, e.needs_location, e.relevance_score, e.witness_count, e.status,
-            DATE_FORMAT(e.updated_at, '%Y-%m-%d %H:%i:%s.%f') AS updated_at
-       FROM jdv_events e";
+            DATE_FORMAT(e.updated_at, '%Y-%m-%d %H:%i:%s.%f') AS updated_at,
+            s.relevance_votes, s.relevance_sum, s.verdict_true, s.verdict_false,
+            s.alt_dates, s.translations, s.comments
+       FROM jdv_events e LEFT JOIN jdv_event_stats s ON s.event_id = e.id";
 
 function jdv_int_or_null($v): ?int { return $v === null ? null : (int)$v; }
 function jdv_float_or_null($v): ?float { return $v === null ? null : (float)$v; }
@@ -132,6 +134,16 @@ function event_payloads(array $rows): array {
             'sources' => $sources[$id] ?? [],
             'relevance' => (float)$r['relevance_score'],
             'witness_count' => (int)$r['witness_count'],
+            'engagement' => [
+                'relevance_votes' => (int)($r['relevance_votes'] ?? 0),
+                'relevance_avg' => (int)($r['relevance_votes'] ?? 0) > 0
+                    ? round((int)$r['relevance_sum'] / (int)$r['relevance_votes'], 2) : null,
+                'verdict_true' => (int)($r['verdict_true'] ?? 0),
+                'verdict_false' => (int)($r['verdict_false'] ?? 0),
+                'alt_dates' => (int)($r['alt_dates'] ?? 0),
+                'translations' => (int)($r['translations'] ?? 0),
+                'comments' => (int)($r['comments'] ?? 0),
+            ],
             'status' => $r['status'],
             'updated_at' => $r['updated_at'],
         ];

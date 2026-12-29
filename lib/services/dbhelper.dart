@@ -24,7 +24,7 @@ class DBHelper {
   DBHelper._();
   static final DBHelper instance = DBHelper._();
 
-  static const int _dbVersion = 1;
+  static const int _dbVersion = 2;
   static const String _dbFile = 'jadavil.db';
 
   static const String _eventsSql = '''
@@ -61,12 +61,40 @@ class DBHelper {
     )
   ''';
 
+  // v2: engagements. `outbox` is the outbound queue: one row per pending
+  // engagement, keyed by okey (event:kind:ukey) so a later edit of the same
+  // relevance mark / verdict / translation replaces the queued one. Rows
+  // are deleted only once the server has answered for them. `mine` is the
+  // reader's own engagements per event, as last known (server or local).
+  static const List<String> _v2Sql = [
+    '''
+    CREATE TABLE outbox (
+      okey TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL,
+      event_id INTEGER NOT NULL,
+      payload TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0
+    )
+    ''',
+    '''
+    CREATE TABLE mine (
+      event_id INTEGER NOT NULL,
+      okey TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      PRIMARY KEY (event_id, okey)
+    )
+    ''',
+  ];
+
   Database? _db;
   bool _broken = false;
 
   // In-memory fallback.
   final Map<int, Map<String, Object?>> _memEvents = {};
   final Map<String, int> _memFetches = {};
+  final Map<String, Map<String, Object?>> _memOutbox = {};
+  final Map<int, Map<String, String>> _memMine = {};
 
   /// Bumped after any write, so open pages can re-query.
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
@@ -85,6 +113,17 @@ class DBHelper {
             await db.execute(s);
           }
           await db.execute(_dayFetchesSql);
+          for (final s in _v2Sql) {
+            await db.execute(s);
+          }
+        },
+        // Non-destructive: only adds tables.
+        onUpgrade: (db, from, to) async {
+          if (from < 2) {
+            for (final s in _v2Sql) {
+              await db.execute(s);
+            }
+          }
         },
       );
       return _db;
@@ -273,6 +312,142 @@ class DBHelper {
     _db = null;
     _memEvents.clear();
     _memFetches.clear();
+    _memOutbox.clear();
+    _memMine.clear();
+  }
+
+  // ---- engagements: outbound queue + the reader's own state ----
+
+  /// Queue an engagement (replacing a queued one with the same [okey]).
+  Future<void> enqueue(String okey, String clientId, int eventId, Map<String, Object?> item) async {
+    final row = {
+      'okey': okey,
+      'client_id': clientId,
+      'event_id': eventId,
+      'payload': jsonEncode(item),
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+      'attempts': 0,
+    };
+    final db = await _open();
+    if (db == null) {
+      _memOutbox[okey] = row;
+    } else {
+      await db.insert('outbox', row, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+
+  /// Oldest queued engagements first: (okey, client_id, item).
+  Future<List<({String okey, String clientId, Map<String, dynamic> item})>> outbox({int limit = 50}) async {
+    final db = await _open();
+    final List<Map<String, Object?>> rows;
+    if (db == null) {
+      rows = _memOutbox.values.toList()
+        ..sort((a, b) => (a['created_at'] as int).compareTo(b['created_at'] as int));
+    } else {
+      rows = await db.query('outbox', orderBy: 'created_at, okey', limit: limit);
+    }
+    return [
+      for (final r in rows.take(limit))
+        (
+          okey: r['okey'] as String,
+          clientId: r['client_id'] as String,
+          item: (jsonDecode(r['payload'] as String) as Map).cast<String, dynamic>(),
+        ),
+    ];
+  }
+
+  Future<int> outboxCount() async {
+    final db = await _open();
+    if (db == null) return _memOutbox.length;
+    return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM outbox')) ?? 0;
+  }
+
+  /// Drop answered rows, but only if they were not re-queued meanwhile
+  /// (same okey, newer client_id) while the request was in flight.
+  Future<void> dequeue(List<({String okey, String clientId})> done) async {
+    if (done.isEmpty) return;
+    final db = await _open();
+    if (db == null) {
+      for (final d in done) {
+        if (_memOutbox[d.okey]?['client_id'] == d.clientId) _memOutbox.remove(d.okey);
+      }
+      return;
+    }
+    final batch = db.batch();
+    for (final d in done) {
+      batch.delete('outbox', where: 'okey = ? AND client_id = ?', whereArgs: [d.okey, d.clientId]);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<Set<String>> queuedKeys(int eventId) async {
+    final db = await _open();
+    if (db == null) {
+      return {for (final r in _memOutbox.values) if (r['event_id'] == eventId) r['okey'] as String};
+    }
+    final rows = await db.query('outbox', columns: ['okey'], where: 'event_id = ?', whereArgs: [eventId]);
+    return {for (final r in rows) r['okey'] as String};
+  }
+
+  /// The reader's own engagements on an event, keyed by okey.
+  Future<Map<String, Map<String, dynamic>>> mine(int eventId) async {
+    final db = await _open();
+    final Map<String, String> raw;
+    if (db == null) {
+      raw = Map.of(_memMine[eventId] ?? const {});
+    } else {
+      final rows = await db.query('mine', where: 'event_id = ?', whereArgs: [eventId]);
+      raw = {for (final r in rows) r['okey'] as String: r['payload'] as String};
+    }
+    return raw.map((k, v) => MapEntry(k, (jsonDecode(v) as Map).cast<String, dynamic>()));
+  }
+
+  Future<void> putMine(int eventId, String okey, Map<String, Object?> payload) async {
+    final db = await _open();
+    if (db == null) {
+      (_memMine[eventId] ??= {})[okey] = jsonEncode(payload);
+    } else {
+      await db.insert('mine', {'event_id': eventId, 'okey': okey, 'payload': jsonEncode(payload)},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    changes.value++;
+  }
+
+  /// Replace an event's `mine` rows with the server's, keeping rows whose
+  /// okey is in [keep] (still queued locally, so newer than the server).
+  Future<void> replaceMine(int eventId, Map<String, Map<String, Object?>> rows, Set<String> keep) async {
+    final current = await mine(eventId);
+    final db = await _open();
+    final merged = <String, String>{
+      for (final e in current.entries)
+        if (keep.contains(e.key)) e.key: jsonEncode(e.value),
+      for (final e in rows.entries)
+        if (!keep.contains(e.key)) e.key: jsonEncode(e.value),
+    };
+    if (db == null) {
+      _memMine[eventId] = merged;
+    } else {
+      await db.transaction((txn) async {
+        await txn.delete('mine', where: 'event_id = ?', whereArgs: [eventId]);
+        for (final e in merged.entries) {
+          await txn.insert('mine', {'event_id': eventId, 'okey': e.key, 'payload': e.value});
+        }
+      });
+    }
+    changes.value++;
+  }
+
+  /// Sign-out: forget the reader's queue and state.
+  Future<void> clearEngagements() async {
+    final db = await _open();
+    if (db == null) {
+      _memOutbox.clear();
+      _memMine.clear();
+    } else {
+      await db.delete('outbox');
+      await db.delete('mine');
+    }
+    changes.value++;
   }
 
   static int _compare(Map<String, Object?> a, Map<String, Object?> b) {

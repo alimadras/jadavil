@@ -1,0 +1,40 @@
+/// Mirror of `POINT_RULES` in `tools/admin/_jadavil_engage.php`. The server
+/// is the truth (it also applies daily caps); the app uses this only to
+/// show an optimistic "+N" before the server answers. Change both together.
+class PointRule {
+  const PointRule(this.base, {this.bonus = 0, required this.dailyCap});
+
+  final int base;
+
+  /// Verdict: with a source. Witness: with a testimony.
+  final int bonus;
+  final int dailyCap;
+}
+
+enum EngageKind {
+  relevance('relevance', PointRule(1, dailyCap: 50)),
+  verdict('verdict', PointRule(2, bonus: 3, dailyCap: 100)),
+  altDate('alt_date', PointRule(10, dailyCap: 50)),
+  translation('translation', PointRule(5, dailyCap: 100)),
+  comment('comment', PointRule(2, dailyCap: 20)),
+  witness('witness', PointRule(5, bonus: 5, dailyCap: 50));
+
+  const EngageKind(this.wire, this.rule);
+
+  /// The `kind` the server uses.
+  final String wire;
+  final PointRule rule;
+
+  static EngageKind? parse(String? s) {
+    for (final k in values) {
+      if (k.wire == s) return k;
+    }
+    return null;
+  }
+}
+
+/// Most alternate dates one reader may propose per event (server: same).
+const kAltDatesPerEventMax = 3;
+
+/// How many years back "I was there" is offered (server default: same).
+const kWitnessYears = 100;

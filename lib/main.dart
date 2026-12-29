@@ -7,6 +7,7 @@ import 'package:jadavil/pages/onboarding.dart';
 import 'package:jadavil/pages/shell.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/calendar_service.dart';
+import 'package:jadavil/services/engagement_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 
@@ -30,8 +31,29 @@ class JadavilApp extends StatefulWidget {
   State<JadavilApp> createState() => _JadavilAppState();
 }
 
-class _JadavilAppState extends State<JadavilApp> {
+class _JadavilAppState extends State<JadavilApp> with WidgetsBindingObserver {
   late bool _showOnboarding = widget.showOnboarding;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Lisanish rule: drain the outbound queue when the app goes to the
+  // background (the next commit moment may never come).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      unawaited(EngagementService.instance.drain());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
