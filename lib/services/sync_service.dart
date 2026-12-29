@@ -10,8 +10,8 @@ import 'package:jadavil/services/dbhelper.dart';
 
 /// Result of loading a day: the events to show and whether they came from
 /// the server just now ([fresh]) or only from the local cache.
-class LatestPage {
-  const LatestPage(this.events, {required this.more, this.beforeId});
+class LatestBatch {
+  const LatestBatch(this.events, {required this.more, this.beforeId});
   final List<HistEvent> events;
   final bool more;
   final int? beforeId;
@@ -117,9 +117,9 @@ class SyncService {
   }
 
   /// The newest published events, newest first (op `latest`), a page at a
-  /// time: pass the previous page's [LatestPage.beforeId]. Online only; the
+  /// time: pass the previous page's [LatestBatch.beforeId]. Online only; the
   /// events are cached so their pages and marks work later offline.
-  Future<LatestPage> loadLatest(
+  Future<LatestBatch> loadLatest(
       {int? beforeId, int limit = 50, List<String>? categories, List<String>? sections}) async {
     final res = await _post({
       'op': 'latest',
@@ -130,7 +130,7 @@ class SyncService {
     });
     final raw = [for (final e in res['events'] as List) (e as Map).cast<String, dynamic>()];
     await DBHelper.instance.upsertEvents(raw);
-    return LatestPage([for (final e in raw) HistEvent.fromJson(e)],
+    return LatestBatch([for (final e in raw) HistEvent.fromJson(e)],
         more: res['more'] == true, beforeId: (res['before_id'] as num?)?.toInt());
   }
 
