@@ -56,7 +56,15 @@ class _EngagePanelState extends State<EngagePanel> {
   }
 
   void _onDbChange() => unawaited(_readMine());
-  void _onAuth() => unawaited(_loadMine());
+  late bool _wasSignedIn = AuthService.instance.signedIn;
+
+  /// Reload only on sign-in / sign-out, not on every points update.
+  void _onAuth() {
+    final now = AuthService.instance.signedIn;
+    if (now == _wasSignedIn) return;
+    _wasSignedIn = now;
+    unawaited(_loadMine());
+  }
 
   Future<void> _readMine() async {
     final m = await DBHelper.instance.mine(_id);

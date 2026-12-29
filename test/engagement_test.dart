@@ -244,7 +244,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('source_url')), 'https://example.org/l');
     await tester.tap(find.byKey(const ValueKey('verdict_save')));
     await tester.pumpAndSettle();
-    final verdict = (server.requests.last['items'] as List).single as Map;
+    final verdict = (server.requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
     expect(verdict['value'], true);
     expect(verdict['source'], {'title': 'Washington’s letters', 'url': 'https://example.org/l'});
     expect(find.text('Verdict saved · +5 points'), findsOneWidget);
