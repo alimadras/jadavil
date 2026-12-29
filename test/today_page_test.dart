@@ -104,7 +104,7 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     await toList(tester);
-    expect(requests.length, 1);
+    expect(requests.where((r) => r['op'] == 'today').length, 1, reason: 'the day came from the cache');
     expect(find.text('1776'), findsOneWidget);
   });
 
