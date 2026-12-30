@@ -254,7 +254,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('follow_topic_77')));
     await tester.pumpAndSettle();
     expect(find.text('2 of 3'), findsOneWidget);
-    expect(requests.lastWhere((r) => r['op'] == 'thread'), {'op': 'thread', 'kind': 'topic', 'id': 77});
+    expect(requests.lastWhere((r) => r['op'] == 'thread'), {'op': 'thread', 'kind': 'topic', 'id': 77, 'around': 37});
     await tester.tap(find.byKey(const ValueKey('thread_next')));
     await tester.pumpAndSettle();
     expect(find.text('3 of 3'), findsOneWidget);

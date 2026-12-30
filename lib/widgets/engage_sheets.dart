@@ -964,21 +964,16 @@ class _LinkFormState extends State<_LinkForm> {
       const _SheetTitle('Part of the same story',
           'Link events that belong to this one\'s story (what led to it, what came of it). '
               'Linked events show in each other\'s chronology once enough readers agree.'),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(children: [
-          for (final s in _LinkSource.values)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                key: ValueKey('link_tab_${s.name}'),
-                label: Text(_label(s)),
-                selected: _tab == s,
-                onSelected: (_) => _select(s),
-              ),
-            ),
-        ]),
-      ),
+      // Wrapped, not scrolled: every way in stays in sight on a phone.
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final s in _LinkSource.values)
+          ChoiceChip(
+            key: ValueKey('link_tab_${s.name}'),
+            label: Text(_label(s)),
+            selected: _tab == s,
+            onSelected: (_) => _select(s),
+          ),
+      ]),
       const SizedBox(height: 6),
       ...switch (_tab) {
         _LinkSource.search => _searchTab(),
