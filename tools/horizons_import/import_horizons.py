@@ -22,7 +22,9 @@ What it does with each entry (see README.md):
 - **Place**: the row's `jplace` (its country corrected where the export says
   India for Karbala, London, Nairobi...), else an Arabic place name from
   the export's own list found in the text (method `text`, lower confidence),
-  else `needs_location`.
+  else a general place: a region the text names (مصر، اليمن، المغرب...), else
+  the region of the Dawat in that year (`ERAS`: Hijaz, Bilad al-Sham,
+  Ifriqiya, Egypt, Yemen, India; method `era`, low confidence).
 - **Date**: Hijri day/month/year as given; no day = month precision, no
   month = year precision; negative years are "N before the Hijra" as written
   (-53 = 53 BH). An impossible date (month 123, a year after 1450) keeps the
@@ -392,6 +394,44 @@ class PlaceFinder:
         return found
 
 
+# ---- a general place when none is named ----------------------------------------
+
+# (name, country, region, precision). Regions the texts name, and the region
+# where the Dawat was in each period, for entries that name no place.
+_HIJAZ = ("Hijaz", "Saudi Arabia", "Asia", "region")
+_SHAM = ("Bilad al-Sham", "Syria", "Asia", "region")
+_IFRIQIYA = ("Ifriqiya", "Tunisia", "Africa", "region")
+_EGYPT = ("Egypt", "Egypt", "Africa", "country")
+_YEMEN = ("Yemen", "Yemen", "Asia", "country")
+_INDIA = ("India", "India", "Asia", "country")
+REGION_WORDS = [  # normalised; هند (a name), سند (a chain of narration), فارس (a rider) left out
+    ("مصر", _EGYPT), ("اليمن", _YEMEN), ("الهند", _INDIA), ("الحجاز", _HIJAZ), ("الشام", _SHAM),
+    ("افريقيه", _IFRIQIYA), ("العراق", ("Iraq", "Iraq", "Asia", "country")),
+    ("المغرب", ("Maghrib", None, "Africa", "region")),
+]
+ERAS = [(148, _HIJAZ), (296, _SHAM), (361, _IFRIQIYA), (526, _EGYPT), (974, _YEMEN), (99999, _INDIA)]
+_REGION_PATS = [(re.compile(r"(?:^|(?<=[\s(،,.]))(?:و|ف)?(?:ب|ل|ك)?" + re.escape(w) + r"(?=$|[\s.,،؛)\]:])"), v)
+                for w, v in REGION_WORDS]
+
+
+def _general(v: tuple, confidence: float, method: str) -> dict:
+    name, country, region, precision = v
+    return {"name": name, "name_ar": None, "area": None, "country": country, "region": region,
+            "lat": None, "lng": None, "precision": precision, "confidence": confidence, "method": method}
+
+
+def general_place(text: str, year: int) -> dict:
+    """The region the text names, else the Dawat's region in that year."""
+    t = _norm_ar(text)
+    for pat, v in _REGION_PATS:
+        if pat.search(t):
+            return _general(v, 0.5, "text_region")
+    for last, v in ERAS:
+        if year <= last:
+            return _general(v, 0.3, "era")
+    raise AssertionError("unreachable")
+
+
 # ---- dates, kinds, rows -----------------------------------------------------------
 
 HIJRI_MONTHS_AR = ["محرم", "صفر", "ربيع الاول", "ربيع الآخر", "جمادى الاولى", "جمادى الآخرة",
@@ -505,7 +545,7 @@ def build_rows(tables: dict[str, list[dict]]) -> tuple[list[dict], dict]:
     own_sources = {int(r["id"]): r for r in tables.get("jsources", [])}
     stats = {"entries": 0, "skipped_english": 0, "skipped_witness": 0, "skipped_no_book": 0,
              "rows": 0, "repeats_dropped": 0, "merged_other_dates": 0, "place_from_row": 0,
-             "place_from_text": 0, "needs_location": 0, "date_errors": 0,
+             "place_from_text": 0, "place_general": 0, "date_errors": 0,
              "by_source": {}, "by_category": {}, "by_precision": {}}
     groups: dict[str, list[Entry]] = {}
     for e in entries(tables):
@@ -575,7 +615,9 @@ def build_rows(tables: dict[str, list[dict]]) -> tuple[list[dict], dict]:
                 if len(found) > 1:
                     notes.append("other places named: " + ", ".join(p.name for p in found[1:]))
             else:
-                stats["needs_location"] += 1
+                place = general_place(first.text, first.year)
+                stats["place_general"] += 1
+                notes.append(f"general place ({place['method']}): {place['name']}; name the city if known")
 
         date, err = date_of(first.day, first.month, first.year)
         if err:
