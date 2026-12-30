@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -116,6 +117,22 @@ class SyncService {
     }
   }
 
+  /// A day or a refresh page can be a megabyte of JSON: decoding it on the
+  /// UI thread stalls every animation. Large answers are decoded on a
+  /// background isolate in release builds (tests run in debug, where a real
+  /// isolate would not finish under the fake clock).
+  static int backgroundDecodeOver = 32 * 1024;
+
+  static Future<Map<String, dynamic>> decodeJsonBody(Uint8List bytes) async {
+    if ((kReleaseMode || kProfileMode) && !kIsWeb && bytes.length > backgroundDecodeOver) {
+      return compute(_decodeBody, bytes);
+    }
+    return _decodeBody(bytes);
+  }
+
+  static Map<String, dynamic> _decodeBody(Uint8List bytes) =>
+      (jsonDecode(utf8.decode(bytes)) as Map).cast<String, dynamic>();
+
   /// The newest published events, newest first (op `latest`), a page at a
   /// time: pass the previous page's [LatestBatch.beforeId]. Online only; the
   /// events are cached so their pages and marks work later offline.
@@ -165,6 +182,7 @@ class SyncService {
       var cursor = prefs.getString(_kCursorKey);
       if (cursor == null) return 0;
       var written = 0;
+      Set<String>? days;
       for (var page = 0; page < 50; page++) {
         final res = await _post({'op': 'refresh', 'cursor': cursor, 'limit': 500});
         final events = [
@@ -174,13 +192,13 @@ class SyncService {
           for (final r in (res['removed'] as List)) ((r as Map)['id'] as num).toInt(),
         ];
         final cached = await DBHelper.instance.cachedIds(events.map((e) => (e['id'] as num).toInt()));
-        final keep = <Map<String, dynamic>>[];
-        for (final e in events) {
-          if (cached.contains((e['id'] as num).toInt()) ||
-              await DBHelper.instance.isDayCached(e)) {
-            keep.add(e);
-          }
-        }
+        // One read of the fetched days, then checked in memory: a page is
+        // 500 events and a boot can be 50 pages.
+        days ??= await DBHelper.instance.fetchedDayKeys();
+        final keep = [
+          for (final e in events)
+            if (cached.contains((e['id'] as num).toInt()) || DBHelper.dayKeysOf(e).any(days.contains)) e,
+        ];
         await DBHelper.instance.upsertEvents(keep);
         await DBHelper.instance.deleteEvents(removed);
         written += keep.length;
@@ -223,7 +241,7 @@ class SyncService {
         .timeout(_timeout);
     Map<String, dynamic>? json;
     try {
-      json = (jsonDecode(utf8.decode(res.bodyBytes)) as Map).cast<String, dynamic>();
+      json = await decodeJsonBody(res.bodyBytes);
     } catch (_) {
       json = null;
     }

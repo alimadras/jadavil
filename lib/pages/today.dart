@@ -251,9 +251,17 @@ class _TodayState extends State<Today> {
         break;
       }
     }
-    final target = next < 0 ? shown.length : next;
-    if (_deck.hasClients) {
-      _deck.animateToPage(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    _goTo(next < 0 ? shown.length : next);
+  }
+
+  /// To card [i]: a short slide to a neighbour, a cut further away (an
+  /// animation would build every card in between, and a day is hundreds).
+  void _goTo(int i) {
+    if (!_deck.hasClients) return;
+    if ((i - _page).abs() <= 2) {
+      _deck.animateToPage(i, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    } else {
+      _deck.jumpToPage(i);
     }
   }
 
@@ -502,10 +510,25 @@ class _TodayState extends State<Today> {
           ),
         if (_error != null && _events.isNotEmpty) const _OfflineBanner(),
         Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => _load(force: true),
-            child: _body(shown, marked),
-          ),
+          child: LayoutBuilder(builder: (context, box) {
+            final deck = RefreshIndicator(
+              onRefresh: () => _load(force: true),
+              child: _body(shown, marked),
+            );
+            if (_listView || shown.isEmpty) return deck;
+            // The tiles sit under the deck, outside the swiping card: a swipe
+            // moves only the card, and the tiles scroll on their own.
+            return Column(children: [
+              Expanded(child: deck),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * 0.45),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: _strips(shown),
+                ),
+              ),
+            ]);
+          }),
         ),
         if (!_listView && shown.length > 1)
           Padding(
@@ -522,6 +545,36 @@ class _TodayState extends State<Today> {
           ),
       ],
     );
+  }
+
+  /// Most relevant + New in Jadavil for the card in view.
+  Widget _strips(List<HistEvent> shown) {
+    final current = _page >= 0 && _page < shown.length ? shown[_page] : null;
+    void open(HistEvent e) =>
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => EventDetailPage(event: e)));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      TopRelevantStrip(
+        events: _topFor(shown, current?.id ?? -1),
+        marked: _marks.keys.toSet(),
+        onTap: (t) {
+          final j = shown.indexWhere((x) => x.id == t.id);
+          if (j >= 0) _goTo(j);
+        },
+      ),
+      LatestStrip(
+        events: _latest,
+        marked: _marks.keys.toSet(),
+        onTap: (t) {
+          final j = shown.indexWhere((x) => x.id == t.id);
+          if (j >= 0) {
+            _goTo(j);
+          } else {
+            open(t);
+          }
+        },
+        onSeeAll: _openLatest,
+      ),
+    ]);
   }
 
   Widget _body(List<HistEvent> shown, int marked) {
@@ -562,7 +615,7 @@ class _TodayState extends State<Today> {
           return _DeckEnd(
             marked: marked,
             total: shown.length,
-            onRestart: () => _deck.animateToPage(0, duration: const Duration(milliseconds: 280), curve: Curves.easeOut),
+            onRestart: () => _goTo(0),
           );
         }
         final e = shown[i];
@@ -593,29 +646,6 @@ class _TodayState extends State<Today> {
                 ),
               ),
             ]),
-            TopRelevantStrip(
-              events: _topFor(shown, e.id),
-              marked: _marks.keys.toSet(),
-              onTap: (t) {
-                final j = shown.indexWhere((x) => x.id == t.id);
-                if (j >= 0 && _deck.hasClients) {
-                  _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-                }
-              },
-            ),
-            LatestStrip(
-              events: _latest,
-              marked: _marks.keys.toSet(),
-              onTap: (t) {
-                final j = shown.indexWhere((x) => x.id == t.id);
-                if (j >= 0 && _deck.hasClients) {
-                  _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-                } else {
-                  open(t);
-                }
-              },
-              onSeeAll: _openLatest,
-            ),
           ]),
         );
       },
