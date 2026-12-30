@@ -30,7 +30,7 @@ import 'package:jadavil/widgets/year_scrubber.dart';
 ///
 /// The default view is a **deck**: one card at a time with the call to
 /// action under it (interesting / not interesting, plus translate, I was
-/// there, not true, other date). Marking moves on to the next unmarked
+/// there, correct, add place). Marking moves on to the next unmarked
 /// card; a progress bar counts the day's marks. The list view shows the
 /// whole day at once. Everything else (comments, sources, stars) is on the
 /// event page.

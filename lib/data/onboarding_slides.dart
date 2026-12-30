@@ -26,9 +26,10 @@ const List<OnboardingSlide> kOnboardingSlides = [
     icon: Icons.fact_check_outlined,
     title: 'History you help keep honest',
     body:
-        'Mark whether an event interests you, say whether it is true, add a '
-        'source that gives another date, translate it into your language, or '
-        'tell us you were there. The community decides what is verified.',
+        'Mark whether an event interests you, correct its title, date or '
+        'place from a source, add the place when it is missing, translate it, '
+        'link it to the rest of its story, or tell us you were there. When '
+        'enough readers agree, the event changes.',
   ),
   OnboardingSlide(
     icon: Icons.timeline,

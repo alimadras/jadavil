@@ -1,17 +1,30 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'package:jadavil/data/point_rules.dart';
 import 'package:jadavil/models/event.dart';
 import 'package:jadavil/pages/event_detail.dart';
+import 'package:jadavil/pages/sign_in.dart';
+import 'package:jadavil/personal/personal_rank.dart';
+import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/dbhelper.dart';
+import 'package:jadavil/services/engagement_service.dart';
+import 'package:jadavil/services/home_place_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
+import 'package:jadavil/widgets/engage_sheets.dart' show showWitnessSheet;
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/linen_background.dart';
 import 'package:jadavil/widgets/quick_engage.dart';
+import 'package:jadavil/widgets/recent_strip.dart';
 
 /// The newest entries in Jadavil, whatever their date: a deck like Today's
-/// (Interesting / Not interesting, translate, I was there, not true, other
-/// date), newest first, loading more as the reader nears the end. Online.
+/// (Interesting / Not interesting, translate, I was there, correct), newest
+/// first, loading more as the reader nears the end. Under it, **Recent and
+/// relevant to you** ([RecentForYouStrip]): events of the last
+/// [kWitnessYears] years ranked for the reader ([personalTop]), each with
+/// an *I was there* button. Online.
 class LatestPage extends StatefulWidget {
   const LatestPage({super.key, this.section});
 
@@ -33,16 +46,99 @@ class _LatestPageState extends State<LatestPage> {
   bool _loading = false;
   String? _error;
 
+  /// Recent events (op `recent`), ranked for the reader.
+  List<HistEvent> _recent = const [];
+  List<HistEvent> _recentAll = const [];
+  Set<int> _witnessed = const {};
+  ReaderProfile _profile = ReaderProfile();
+  Timer? _changeTimer;
+
+  static const recentCount = 20;
+
   @override
   void initState() {
     super.initState();
     _loadMore();
+    unawaited(_loadRecent());
+    DBHelper.instance.changes.addListener(_onDbChange);
   }
 
   @override
   void dispose() {
+    DBHelper.instance.changes.removeListener(_onDbChange);
+    _changeTimer?.cancel();
     _deck.dispose();
     super.dispose();
+  }
+
+  /// A mark or a testimony changed the cache: re-read once the burst settles.
+  void _onDbChange() {
+    _changeTimer?.cancel();
+    _changeTimer = Timer(const Duration(milliseconds: 300), () => unawaited(_rerank()));
+  }
+
+  Future<void> _loadRecent() async {
+    try {
+      final all = await SyncService.instance.loadRecent(
+          sections: widget.section == null ? null : [widget.section!]);
+      _recentAll = all;
+      await _rerank();
+    } catch (_) {
+      // Offline: no band.
+    }
+  }
+
+  /// Rank the recent events for this reader: their taste from every mark on
+  /// this phone and where they are (the same ranking as Today's tiles).
+  Future<void> _rerank() async {
+    final marks = await DBHelper.instance.relevanceMarks();
+    final marked = await DBHelper.instance.eventsByIds(marks.keys);
+    final witnessed = await DBHelper.instance.witnessedIds();
+    final home = HomePlaceService.instance.place;
+    if (!mounted) return;
+    final profile = ReaderProfile.build(
+        marks: marks, markedEvents: marked, homeCountry: home?.$1, homeRegion: home?.$2);
+    setState(() {
+      _profile = profile;
+      _marks = marks;
+      _witnessed = witnessed;
+      _recent = [
+        for (final e in personalTop(_recentAll, _profile, marks: marks, count: recentCount))
+          if (EngagementService.witnessAllowed(e)) e,
+      ];
+    });
+  }
+
+  Future<void> _witness(HistEvent e) async {
+    if (!AuthService.instance.signedIn) {
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SignInPage()));
+      if (!AuthService.instance.signedIn || !mounted) return;
+    }
+    final mine = await DBHelper.instance.mine(e.id);
+    if (!mounted) return;
+    final f = await showWitnessSheet(context,
+        existing: mine[EngagementService.okey(e.id, EngageKind.witness)]?['testimony'] as String?);
+    if (f == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final r = await EngagementService.instance.submit(e.id, EngageKind.witness, f);
+      final msg = r.error == 'not_recent'
+          ? '"I was there" is only for events of the last $kWitnessYears years.'
+          : r.error != null
+              ? 'Not saved (${r.error})'
+              : !r.sent
+                  ? 'Thank you · will send when you are online'
+                  : r.estimatedPoints > 0
+                      ? 'Thank you for your testimony · +${r.estimatedPoints} points'
+                      : 'Thank you for your testimony';
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(msg)));
+    } catch (err) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Not saved: $err')));
+    }
   }
 
   Future<void> _loadMore({bool restart = false}) async {
@@ -119,6 +215,17 @@ class _LatestPageState extends State<LatestPage> {
               ]),
             ),
           Expanded(child: _body()),
+          if (_recent.isNotEmpty)
+            Container(
+              decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.divider))),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: RecentForYouStrip(
+                events: _recent,
+                witnessed: _witnessed,
+                onOpen: _open,
+                onWitness: _witness,
+              ),
+            ),
         ]),
       ),
     );

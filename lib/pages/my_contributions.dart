@@ -8,7 +8,7 @@ import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/engagement_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
-import 'package:jadavil/widgets/engage_sheets.dart' show formatEngageDate, kTranslationLanguages;
+import 'package:jadavil/widgets/engage_sheets.dart' show describeCorrection, formatEngageDate, kTranslationLanguages;
 import 'package:jadavil/widgets/linen_background.dart';
 
 const _kindLabels = {
@@ -18,7 +18,12 @@ const _kindLabels = {
   EngageKind.translation: 'Translations',
   EngageKind.comment: 'Comments',
   EngageKind.witness: 'Witness',
+  EngageKind.correction: 'Corrections',
+  EngageKind.link: 'Story links',
 };
+
+/// Kinds older apps sent: their chip shows only when the reader has some.
+const _legacyKinds = {EngageKind.verdict, EngageKind.altDate};
 
 const _kindIcons = {
   EngageKind.relevance: Icons.star_outline_rounded,
@@ -27,6 +32,8 @@ const _kindIcons = {
   EngageKind.translation: Icons.translate,
   EngageKind.comment: Icons.chat_bubble_outline,
   EngageKind.witness: Icons.visibility_outlined,
+  EngageKind.correction: Icons.edit_note,
+  EngageKind.link: Icons.timeline,
 };
 
 /// One line describing what the reader did.
@@ -49,12 +56,16 @@ String describeContribution(Map<String, dynamic> c) {
     case EngageKind.witness:
       final t = c['testimony'] as String?;
       return t == null ? 'You were there' : 'You were there: "$t"';
+    case EngageKind.correction:
+      return 'Correction · ${describeCorrection(c['field'] as String?, (c['value'] as Map? ?? const {}).cast())}$withSrc';
+    case EngageKind.link:
+      return 'Linked to another event of the same story';
     case null:
       return '';
   }
 }
 
-/// The reader's history: every relevance mark, verdict, date, translation,
+/// The reader's history: every relevance mark, correction, story link, translation,
 /// comment and testimony, with the points each earned, totals per kind,
 /// and today's points against the daily limits. Online, paged.
 class MyContributionsPage extends StatefulWidget {
@@ -67,6 +78,8 @@ class MyContributionsPage extends StatefulWidget {
 class _MyContributionsPageState extends State<MyContributionsPage> {
   EngageKind? _kind;
   List<Map<String, dynamic>>? _items;
+  List<Map<String, dynamic>> _grants = const [];
+  int _grantsTotal = 0;
   Map<String, dynamic> _totals = const {};
   bool _more = false;
   bool _loading = false;
@@ -101,6 +114,10 @@ class _MyContributionsPageState extends State<MyContributionsPage> {
         _items = more ? [...?_items, ...items] : items;
         _more = b['more'] == true;
         _totals = (b['totals'] as Map?)?.cast<String, dynamic>() ?? const {};
+        if (!more) {
+          _grants = [for (final g in (b['grants'] as List? ?? const [])) (g as Map).cast<String, dynamic>()];
+          _grantsTotal = (b['grants_total'] as num?)?.toInt() ?? 0;
+        }
         _loading = false;
       });
     } catch (_) {
@@ -206,6 +223,7 @@ class _MyContributionsPageState extends State<MyContributionsPage> {
                     child: ChoiceChip(label: const Text('All'), selected: _kind == null, onSelected: (_) => _filter(null)),
                   ),
                   for (final k in EngageKind.values)
+                    if (!_legacyKinds.contains(k) || _count(k) > 0)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
@@ -217,6 +235,33 @@ class _MyContributionsPageState extends State<MyContributionsPage> {
                     ),
                 ]),
               ),
+              if (_grants.isNotEmpty && _kind == null)
+                Card(
+                  key: const ValueKey('grants'),
+                  color: AppColors.pointsBg,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('From the editors · +$_grantsTotal points',
+                          style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.pointsFg)),
+                      const Text('For data you contributed that Jadavil uses.',
+                          style: TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
+                      for (final g in _grants)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Expanded(
+                              child: Text(
+                                  '${g['note'] ?? ''}\n${(g['created_at'] as String? ?? '').split('T').first}',
+                                  style: const TextStyle(fontSize: 13, height: 1.35)),
+                            ),
+                            Text('+${g['points']}',
+                                style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.pointsFg)),
+                          ]),
+                        ),
+                    ]),
+                  ),
+                ),
               if (_loading && items == null) const Padding(
                 padding: EdgeInsets.all(24),
                 child: Center(child: CircularProgressIndicator()),

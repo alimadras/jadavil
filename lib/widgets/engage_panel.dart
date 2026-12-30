@@ -13,8 +13,9 @@ import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/engage_sheets.dart';
 
 /// The engagement block of the event page: community counters, the
-/// reader's relevance mark, verdict, other date, translation, "I was
-/// there", and the discussion (comments + testimonies).
+/// reader's relevance mark, corrections (title, date, place; adding a
+/// missing place), translation, "I was there", story links, readers'
+/// proposals to agree with, and the discussion (comments + testimonies).
 ///
 /// Reading is open to everyone; any action asks a signed-out reader to sign
 /// in first. Actions are local-first ([EngagementService]).
@@ -24,7 +25,7 @@ class EngagePanel extends StatefulWidget {
   final HistEvent event;
 
   /// Called after an action that can change the event itself (status,
-  /// promoted translations, other dates), so the page re-fetches it.
+  /// promoted translations, applied corrections), so the page re-fetches it.
   final VoidCallback? onEventChanged;
 
   @override
@@ -40,7 +41,8 @@ class _EngagePanelState extends State<EngagePanel> {
   bool _busy = false;
   final _comment = TextEditingController();
   List<Map<String, dynamic>> _trProposals = const [];
-  List<Map<String, dynamic>> _altProposals = const [];
+  List<Map<String, dynamic>> _corrProposals = const [];
+  List<Map<String, dynamic>> _linkProposals = const [];
 
   int get _id => widget.event.id;
 
@@ -61,7 +63,8 @@ class _EngagePanelState extends State<EngagePanel> {
       if (!mounted) return;
       setState(() {
         _trProposals = [for (final t in (p['translations'] as List? ?? const [])) (t as Map).cast<String, dynamic>()];
-        _altProposals = [for (final a in (p['alt_dates'] as List? ?? const [])) (a as Map).cast<String, dynamic>()];
+        _corrProposals = [for (final a in (p['corrections'] as List? ?? const [])) (a as Map).cast<String, dynamic>()];
+        _linkProposals = [for (final a in (p['links'] as List? ?? const [])) (a as Map).cast<String, dynamic>()];
       });
     } catch (_) {}
   }
@@ -183,8 +186,10 @@ class _EngagePanelState extends State<EngagePanel> {
   }
 
   static const _errors = {
-    'limit': 'You have already proposed $kAltDatesPerEventMax other dates for this event.',
-    'same_date': 'That is the date already on the card.',
+    'limit': 'You have already linked $kLinksPerEventMax events to this one.',
+    'same_value': 'That is what the event says already.',
+    'not_dated': 'This day comes back every year: it has no date to correct.',
+    'same_event': 'Pick another event to link.',
     'not_recent': '"I was there" is only for events of the last $kWitnessYears years.',
     'not_found': 'This event is no longer available.',
   };
@@ -210,7 +215,9 @@ class _EngagePanelState extends State<EngagePanel> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(msg)));
       if (kind == EngageKind.comment || kind == EngageKind.witness) unawaited(_loadDiscussion());
-      if (kind == EngageKind.translation || kind == EngageKind.altDate) unawaited(_loadProposals());
+      if (kind == EngageKind.translation || kind == EngageKind.correction || kind == EngageKind.link) {
+        unawaited(_loadProposals());
+      }
       if (r.sent && r.error == null && kind != EngageKind.comment && kind != EngageKind.relevance) {
         widget.onEventChanged?.call();
       }
@@ -224,16 +231,16 @@ class _EngagePanelState extends State<EngagePanel> {
     }
   }
 
-  Future<void> _verdict(bool value) async {
+  Future<void> _correct({CorrectionField? field}) async {
     if (!await _ensureSignedIn() || !mounted) return;
-    final f = await showVerdictSheet(context, value: value);
-    if (f != null) await _submit(EngageKind.verdict, f, 'Verdict');
+    final f = await showCorrectionSheet(context, event: widget.event, field: field);
+    if (f != null) await _submit(EngageKind.correction, f, f['field'] == 'place' ? 'Place' : 'Correction');
   }
 
-  Future<void> _altDate() async {
+  Future<void> _link() async {
     if (!await _ensureSignedIn() || !mounted) return;
-    final f = await showAltDateSheet(context, defaultYear: widget.event.date.displayYear);
-    if (f != null) await _submit(EngageKind.altDate, f, 'Date');
+    final f = await showLinkSheet(context, event: widget.event);
+    if (f != null) await _submit(EngageKind.link, f, 'Story link');
   }
 
   Future<void> _translate() async {
@@ -261,17 +268,16 @@ class _EngagePanelState extends State<EngagePanel> {
     final e = widget.event;
     final g = e.engagement;
     final relevance = (_one(EngageKind.relevance)?['score'] as num?)?.toInt();
-    final verdict = _one(EngageKind.verdict)?['value'] as bool?;
     final witnessed = _one(EngageKind.witness) != null;
-    final altDates = _all(EngageKind.altDate).length;
+    final corrections = _all(EngageKind.correction).length;
+    final links = _all(EngageKind.link).length;
+    final needsPlace = e.place == null && e.category != EventCategory.observance;
     final translations = _all(EngageKind.translation).length;
     final earned = _mine.values.fold<int>(0, (s, m) => s + ((m['points'] as num?)?.toInt() ?? 0));
     final pending = _mine.values.any((m) => m['pending'] == true);
 
     final stats = <String>[
       if (g.relevanceAvg != null) '★ ${g.relevanceAvg!.toStringAsFixed(1)} (${g.relevanceVotes})',
-      if (g.verdictTrue + g.verdictFalse > 0) '${g.verdictTrue} true · ${g.verdictFalse} not true',
-      if (g.altDates > 0) '${g.altDates} other date${g.altDates == 1 ? '' : 's'}',
       if (e.witnessCount > 0) '${e.witnessCount} witness${e.witnessCount == 1 ? '' : 'es'}',
     ];
 
@@ -315,25 +321,18 @@ class _EngagePanelState extends State<EngagePanel> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            ChoiceChip(
-              key: const ValueKey('verdict_true'),
-              avatar: const Icon(Icons.check_circle_outline, size: 18),
-              label: const Text('True'),
-              selected: verdict == true,
-              onSelected: _busy ? null : (_) => _verdict(true),
-            ),
-            ChoiceChip(
-              key: const ValueKey('verdict_false'),
-              avatar: const Icon(Icons.cancel_outlined, size: 18),
-              label: const Text('Not true'),
-              selected: verdict == false,
-              onSelected: _busy ? null : (_) => _verdict(false),
-            ),
+            if (needsPlace)
+              ActionChip(
+                key: const ValueKey('add_place'),
+                avatar: const Icon(Icons.add_location_alt_outlined, size: 18),
+                label: const Text('Add the place'),
+                onPressed: _busy ? null : () => _correct(field: CorrectionField.place),
+              ),
             ActionChip(
-              key: const ValueKey('alt_date'),
-              avatar: const Icon(Icons.event_note_outlined, size: 18),
-              label: Text(altDates > 0 ? 'Other date ($altDates)' : 'Other date'),
-              onPressed: _busy || altDates >= kAltDatesPerEventMax ? null : _altDate,
+              key: const ValueKey('correct'),
+              avatar: const Icon(Icons.edit_note, size: 18),
+              label: Text(corrections > 0 ? 'Correct ($corrections)' : 'Correct'),
+              onPressed: _busy ? null : _correct,
             ),
             ActionChip(
               key: const ValueKey('translate'),
@@ -349,9 +348,15 @@ class _EngagePanelState extends State<EngagePanel> {
                 selected: witnessed,
                 onSelected: _busy ? null : (_) => _witness(),
               ),
+            ActionChip(
+              key: const ValueKey('link_story'),
+              avatar: const Icon(Icons.timeline, size: 18),
+              label: Text(links > 0 ? 'Same story ($links)' : 'Same story'),
+              onPressed: _busy || links >= kLinksPerEventMax ? null : _link,
+            ),
           ],
         ),
-        if (_trProposals.isNotEmpty || _altProposals.isNotEmpty) ...[
+        if (_trProposals.isNotEmpty || _corrProposals.isNotEmpty || _linkProposals.isNotEmpty) ...[
           const SizedBox(height: 20),
           const Text(
             "READERS' PROPOSALS",
@@ -359,7 +364,7 @@ class _EngagePanelState extends State<EngagePanel> {
           ),
           const Padding(
             padding: EdgeInsets.only(top: 2, bottom: 4),
-            child: Text('Agree with the ones you can vouch for. Enough agreement puts them on the card.',
+            child: Text('Agree with the ones you can vouch for. Enough agreement puts them on the event.',
                 style: TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12)),
           ),
           for (final t in _trProposals)
@@ -371,14 +376,25 @@ class _EngagePanelState extends State<EngagePanel> {
               proposal: t,
               onVote: _busy ? null : () => _vote(t),
             ),
-          for (final a in _altProposals)
+          for (final c in _corrProposals)
             _ProposalTile(
-              key: ValueKey('proposal_${a['id']}'),
-              icon: Icons.event_note_outlined,
-              title: '${a['date'] is Map ? formatEngageDate((a['date'] as Map).cast()) : '?'}'
-                  '${(a['source'] as Map?)?['title'] == null ? '' : ' · ${(a['source'] as Map)['title']}'}',
-              proposal: a,
-              onVote: _busy ? null : () => _vote(a),
+              key: ValueKey('proposal_${c['id']}'),
+              icon: Icons.edit_note,
+              title: '${describeCorrection(c['field'] as String?, (c['value'] as Map? ?? const {}).cast())}'
+                  '${(c['source'] as Map?)?['title'] == null ? '' : ' · ${(c['source'] as Map)['title']}'}',
+              proposal: {...c, 'shown': c['applied'] == true},
+              shownLabel: c['decision'] == 'accept' ? 'applied by an editor' : 'applied',
+              onVote: _busy || c['decision'] == 'reject' ? null : () => _vote(c),
+            ),
+          for (final l in _linkProposals)
+            _ProposalTile(
+              key: ValueKey('proposal_${l['id']}'),
+              icon: Icons.timeline,
+              title: 'Same story as: ${(l['event'] as Map?)?['title'] ?? '?'}'
+                  '${(l['event'] as Map?)?['year'] == null ? '' : ' (${(l['event'] as Map)['year']})'}',
+              proposal: l,
+              shownLabel: 'in the chronology',
+              onVote: _busy || l['decision'] == 'reject' ? null : () => _vote(l),
             ),
         ],
         const SizedBox(height: 20),
@@ -473,7 +489,7 @@ class _DiscussionTile extends StatelessWidget {
   }
 }
 
-/// A translation or other date someone proposed, with its support and an
+/// A translation, correction or story link someone proposed, with its support and an
 /// Agree toggle (not on your own).
 class _ProposalTile extends StatelessWidget {
   const _ProposalTile({
@@ -483,7 +499,9 @@ class _ProposalTile extends StatelessWidget {
     required this.proposal,
     required this.onVote,
     this.titleDirection,
+    this.shownLabel = 'on the card',
   });
+  final String shownLabel;
   final IconData icon;
   final String title;
   final Map<String, dynamic> proposal;
@@ -507,7 +525,8 @@ class _ProposalTile extends StatelessWidget {
             Text(title, textDirection: titleDirection, style: const TextStyle(fontWeight: FontWeight.w600)),
             Text(
               '${mine ? 'Yours' : proposal['author'] ?? 'Reader'}'
-              '${shown ? ' · on the card' : ''}',
+              '${shown ? ' · $shownLabel' : ''}'
+              '${proposal['decision'] == 'reject' ? ' · not accepted by the editors' : ''}',
               style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12),
             ),
             const SizedBox(height: 4),

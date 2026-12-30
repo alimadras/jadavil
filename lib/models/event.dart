@@ -23,6 +23,7 @@ class HistEvent {
     this.engagement = const EventEngagement(),
     this.translations = const {},
     this.altDates = const [],
+    this.corrections = const {},
     required this.status,
     required this.updatedAt,
   });
@@ -49,8 +50,15 @@ class HistEvent {
   /// Reader-promoted translations, by language code.
   final Map<String, EventTranslation> translations;
 
-  /// Other dates enough readers backed (these make the event disputed).
+  /// Other dates enough readers backed (from older servers; a date
+  /// readers back now becomes the event's date, see [corrections]).
   final List<AltDateClaim> altDates;
+
+  /// Readers' corrections in force, by field (`title`, `date`, `place`):
+  /// the event already shows the corrected value; each says what it was.
+  final Map<String, AppliedCorrection> corrections;
+
+  AppliedCorrection? correctionOf(String field) => corrections[field];
 
   /// The translation for [lang], if readers promoted one.
   EventTranslation? translationIn(String? lang) => lang == null ? null : translations[lang];
@@ -112,6 +120,11 @@ class HistEvent {
           for (final a in (j['alt_dates'] as List? ?? const []))
             if (a is Map) AltDateClaim.fromJson(a.cast<String, dynamic>()),
         ],
+        corrections: {
+          if (j['corrections'] is Map)
+            for (final e in (j['corrections'] as Map).entries)
+              if (e.value is Map) e.key as String: AppliedCorrection.fromJson((e.value as Map).cast<String, dynamic>()),
+        },
         status: EventStatus.parse(j['status'] as String?),
         updatedAt: j['updated_at'] as String? ?? '',
       );
@@ -135,6 +148,7 @@ class HistEvent {
         'engagement': engagement.toJson(),
         'translations': {for (final e in translations.entries) e.key: e.value.toJson()},
         'alt_dates': [for (final a in altDates) a.toJson()],
+        'corrections': {for (final e in corrections.entries) e.key: e.value.toJson()},
         'status': status.name,
         'updated_at': updatedAt,
       };
@@ -170,6 +184,33 @@ class AltDateClaim {
       );
 
   Map<String, dynamic> toJson() => {'date': date, 'sources': sources, 'support': support};
+}
+
+/// A correction readers (or an editor) applied to one field. [original] is
+/// what the event said before: the old title (String), the old date (a
+/// payload `date` map without `hijri`), or the old place (a payload `place`
+/// map, null when there was none).
+class AppliedCorrection {
+  const AppliedCorrection({this.original, this.sources = const [], this.support = 0, this.byAdmin = false});
+  final Object? original;
+  final List<Map<String, dynamic>> sources;
+  final double support;
+  final bool byAdmin;
+
+  String? get originalTitle => original is String ? original as String : null;
+  Map<String, dynamic>? get originalMap => original is Map ? (original as Map).cast<String, dynamic>() : null;
+
+  factory AppliedCorrection.fromJson(Map<String, dynamic> j) => AppliedCorrection(
+        original: j['original'],
+        sources: [
+          for (final s in (j['sources'] as List? ?? const []))
+            if (s is Map) s.cast<String, dynamic>(),
+        ],
+        support: (j['support'] as num?)?.toDouble() ?? 0,
+        byAdmin: j['by_admin'] == true,
+      );
+
+  Map<String, dynamic> toJson() => {'original': original, 'sources': sources, 'support': support, 'by_admin': byAdmin};
 }
 
 /// Server-side engagement counters of an event (`engagement` in the payload).

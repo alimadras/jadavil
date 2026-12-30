@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
+import 'package:jadavil/calendar/hijri.dart' show jdnToWestern;
 import 'package:jadavil/models/event.dart';
 import 'package:jadavil/pages/search.dart';
 import 'package:jadavil/services/search_service.dart';
 import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
+import 'package:jadavil/widgets/chronology_section.dart';
 import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/engage_panel.dart';
 import 'package:jadavil/widgets/engage_sheets.dart'
@@ -17,9 +19,10 @@ import 'package:jadavil/widgets/linen_background.dart';
 
 /// Full, read-only view of one event: both dates, place, people and every
 /// source with its attribution. Shows the cached copy at once and swaps in
-/// the server's when it arrives. [EngagePanel] carries the reader's
-/// relevance mark, verdict, other dates, translations, "I was there" and the
-/// discussion.
+/// the server's when it arrives. Fields readers corrected say so, with what
+/// the event said before. [ChronologySection] shows the stories the event is
+/// part of; [EngagePanel] carries the reader's relevance mark, corrections,
+/// translations, "I was there", story links and the discussion.
 class EventDetailPage extends StatefulWidget {
   const EventDetailPage({super.key, required this.event, this.bottomBar});
 
@@ -111,6 +114,13 @@ class _EventDetailPageState extends State<EventDetailPage> {
                 color: AppColors.onSurface,
               ),
             ),
+            if (e.correctionOf('title') != null)
+              _CorrectedNote(
+                key: const ValueKey('corrected_title'),
+                text: 'Title corrected by ${_by(e.correctionOf('title')!)} · originally '
+                    '"${e.correctionOf('title')!.originalTitle ?? '?'}"',
+                correction: e.correctionOf('title')!,
+              ),
             const SizedBox(height: 12),
             if (e.date.jdn != null)
               Align(
@@ -140,6 +150,13 @@ class _EventDetailPageState extends State<EventDetailPage> {
                   onPressed: () => setState(() => _original = !_original),
                 ),
               ),
+            if (e.correctionOf('date') != null)
+              _CorrectedNote(
+                key: const ValueKey('corrected_date'),
+                text: 'Date corrected by ${_by(e.correctionOf('date')!)} · originally recorded as '
+                    '${_originalDate(e.correctionOf('date')!.originalMap)}',
+                correction: e.correctionOf('date')!,
+              ),
             if (e.altDates.isNotEmpty) ...[
               const SizedBox(height: 10),
               _AltDates(claims: e.altDates),
@@ -162,9 +179,20 @@ class _EventDetailPageState extends State<EventDetailPage> {
             if (e.place != null)
               _PlaceTile(place: e.place!, onSearch: () => _searchFor(context, SearchQuery(place: e.place!.name)))
             else
-              const _Notice(
+              _Notice(
                 icon: Icons.wrong_location_outlined,
-                text: 'No location recorded yet.',
+                text: e.category == EventCategory.observance
+                    ? 'No location recorded.'
+                    : 'No location recorded yet. Know where it happened? Use "Add the place" below.',
+              ),
+            if (e.correctionOf('place') != null)
+              _CorrectedNote(
+                key: const ValueKey('corrected_place'),
+                text: e.correctionOf('place')!.originalMap == null
+                    ? 'Place added by ${_by(e.correctionOf('place')!)}'
+                    : 'Place corrected by ${_by(e.correctionOf('place')!)} · originally '
+                        '${Place.fromJson(e.correctionOf('place')!.originalMap!).label}',
+                correction: e.correctionOf('place')!,
               ),
             if (e.people.isNotEmpty) ...[
               const _Heading('People'),
@@ -202,6 +230,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
             if (e.sources.isEmpty)
               const Text('No sources recorded.',
                   style: TextStyle(color: AppColors.onSurfaceMuted)),
+            ChronologySection(key: ValueKey('chronology-${e.id}'), eventId: e.id),
             const _Heading('Your take'),
             EngagePanel(key: ValueKey('engage-${e.id}'), event: e, onEventChanged: _reload),
           ],
@@ -229,6 +258,44 @@ Future<void> _open(BuildContext context, String url) async {
   if (!ok && context.mounted) {
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Could not open the link')));
+  }
+}
+
+String _by(AppliedCorrection c) => c.byAdmin ? 'the editors' : 'readers';
+
+/// "15 March 44 BCE" for a correction's original date (payload `date` map).
+String _originalDate(Map<String, dynamic>? d) {
+  final jdn = (d?['jdn'] as num?)?.toInt();
+  if (jdn == null) return 'no date';
+  final p = DatePrecision.values.firstWhere((x) => x.name == d?['precision'], orElse: () => DatePrecision.day);
+  return formatWestern(jdnToWestern(jdn), precision: p);
+}
+
+/// A small note under a field readers (or the editors) corrected: what it
+/// said before, and the sources behind the correction.
+class _CorrectedNote extends StatelessWidget {
+  const _CorrectedNote({super.key, required this.text, required this.correction});
+  final String text;
+  final AppliedCorrection correction;
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = correction.sources.map((s) => s['title']).whereType<String>().toList();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Padding(
+          padding: EdgeInsets.only(top: 1, right: 6),
+          child: Icon(Icons.edit_note, size: 16, color: AppColors.accent),
+        ),
+        Expanded(
+          child: Text(
+            sources.isEmpty ? text : '$text · source: ${sources.join(', ')}',
+            style: const TextStyle(fontSize: 12.5, color: AppColors.onSurfaceMuted, height: 1.35),
+          ),
+        ),
+      ]),
+    );
   }
 }
 

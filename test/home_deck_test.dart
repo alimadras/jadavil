@@ -136,21 +136,29 @@ void main() {
     expect(find.text('2 of $n marked'), findsOneWidget);
   });
 
-  testWidgets('quick icons: not true opens the verdict sheet; witness only on recent events', (tester) async {
+  testWidgets('quick icons: correct opens the correction sheet; witness only on recent events', (tester) async {
     await pumpDeck(tester);
     final id = current(tester);
     expect(find.byKey(ValueKey('quick_translate_$id')), findsOneWidget);
-    expect(find.byKey(ValueKey('quick_alt_date_$id')), findsOneWidget);
+    expect(find.byKey(ValueKey('quick_not_true_$id')), findsNothing, reason: 'replaced by corrections');
+    final ev = fixture.firstWhere((e) => e['id'] == id);
+    final askPlace = ev['place'] == null && ev['category'] != 'observance';
+    expect(find.byKey(ValueKey('quick_add_place_$id')), askPlace ? findsOneWidget : findsNothing);
     final year = (fixture.firstWhere((e) => e['id'] == id)['date'] as Map)['year'] as int?;
     expect(find.byKey(ValueKey('quick_witness_$id')),
         year != null && year >= DateTime.now().year - 100 ? findsOneWidget : findsNothing);
-    await tester.tap(find.byKey(ValueKey('quick_not_true_$id')));
+    await tester.tap(find.byKey(ValueKey('quick_correct_$id')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('verdict_save')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('correction_field')), matching: find.text('Title')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('corr_title')), 'A better title');
+    await tester.enterText(find.byKey(const ValueKey('source_title')), 'A chronicle');
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
     await tester.pumpAndSettle();
     final v = engaged().single;
-    expect((v['kind'], v['value']), ('verdict', false));
-    expect(find.text('0 of ${fixture.length} marked'), findsOneWidget, reason: 'a verdict is not a relevance mark');
+    expect((v['kind'], v['field'], v['title']), ('correction', 'title', 'A better title'));
+    expect(find.text('0 of ${fixture.length} marked'), findsOneWidget, reason: 'a correction is not a relevance mark');
   });
 
   testWidgets('go to a Hijri date, then a Gregorian one', (tester) async {

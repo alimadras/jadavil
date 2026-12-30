@@ -21,8 +21,8 @@ bool isRelevantScore(int s) => s >= 4;
 
 /// The home screen's call to action under each card: the main choice
 /// (interesting / not interesting) and quick icons for translate, I was there,
-/// not true and another date. Comments, sources and the rest stay on the
-/// event page. [onMarked] runs after a relevance mark, so the deck can move
+/// correct (title, date or place) and, when the event has no place yet, add
+/// the place. Comments, sources and the rest stay on the event page. [onMarked] runs after a relevance mark, so the deck can move
 /// on to the next card.
 class QuickEngage extends StatefulWidget {
   const QuickEngage({super.key, required this.event, this.onMarked});
@@ -78,8 +78,8 @@ class _QuickEngageState extends State<QuickEngage> {
     ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
 
   static const _errors = {
-    'limit': 'You have already proposed $kAltDatesPerEventMax other dates for this event.',
-    'same_date': 'That is the date already on the card.',
+    'same_value': 'That is what the event says already.',
+    'not_dated': 'This day comes back every year: it has no date to correct.',
     'not_recent': '"I was there" is only for events of the last $kWitnessYears years.',
     'not_found': 'This event is no longer available.',
   };
@@ -130,16 +130,13 @@ class _QuickEngageState extends State<QuickEngage> {
     if (f != null) await _submit(EngageKind.witness, f, 'Thank you for your testimony');
   }
 
-  Future<void> _notTrue() async {
+  Future<void> _correct({CorrectionField? field}) async {
     if (!await _signedIn() || !mounted) return;
-    final f = await showVerdictSheet(context, value: false);
-    if (f != null) await _submit(EngageKind.verdict, f, 'Verdict saved');
-  }
-
-  Future<void> _altDate() async {
-    if (!await _signedIn() || !mounted) return;
-    final f = await showAltDateSheet(context, defaultYear: widget.event.date.displayYear);
-    if (f != null) await _submit(EngageKind.altDate, f, 'Other date saved');
+    final f = await showCorrectionSheet(context, event: widget.event, field: field);
+    if (f != null) {
+      await _submit(EngageKind.correction, f,
+          f['field'] == 'place' && widget.event.place == null ? 'Place sent' : 'Correction sent');
+    }
   }
 
   @override
@@ -147,7 +144,7 @@ class _QuickEngageState extends State<QuickEngage> {
     final score = (_one(EngageKind.relevance)?['score'] as num?)?.toInt();
     final relevant = score != null && isRelevantScore(score);
     final notRelevant = score != null && score <= 2;
-    final verdict = _one(EngageKind.verdict)?['value'] as bool?;
+    final needsPlace = widget.event.place == null && widget.event.category != EventCategory.observance;
     final witnessOk = EngagementService.witnessAllowed(widget.event);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -200,19 +197,20 @@ class _QuickEngageState extends State<QuickEngage> {
                 done: _one(EngageKind.witness) != null,
                 onTap: _busy ? null : _witness,
               ),
+            if (needsPlace)
+              _QuickIcon(
+                key: ValueKey('quick_add_place_${widget.event.id}'),
+                icon: Icons.add_location_alt_outlined,
+                label: 'Add place',
+                done: _mine.containsKey(EngagementService.okey(_id, EngageKind.correction, field: 'place')),
+                onTap: _busy ? null : () => _correct(field: CorrectionField.place),
+              ),
             _QuickIcon(
-              key: ValueKey('quick_not_true_${widget.event.id}'),
-              icon: Icons.cancel_outlined,
-              label: 'Not true',
-              done: verdict == false,
-              onTap: _busy ? null : _notTrue,
-            ),
-            _QuickIcon(
-              key: ValueKey('quick_alt_date_${widget.event.id}'),
-              icon: Icons.edit_calendar_outlined,
-              label: 'Other date',
-              done: _any(EngageKind.altDate),
-              onTap: _busy ? null : _altDate,
+              key: ValueKey('quick_correct_${widget.event.id}'),
+              icon: Icons.edit_note,
+              label: 'Correct',
+              done: _any(EngageKind.correction),
+              onTap: _busy ? null : _correct,
             ),
           ],
         ),

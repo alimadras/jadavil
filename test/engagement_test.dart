@@ -43,6 +43,7 @@ class FakeServer {
         'translation' => it['lang'] as String,
         'comment' => it['client_id'] as String,
         'alt_date' => jsonEncode(it['date']),
+        'correction' => it['field'] as String,
         _ => '',
       };
 
@@ -220,7 +221,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('event page: relevance, verdict with source, comment', (tester) async {
+  testWidgets('event page: relevance, correction with source, comment', (tester) async {
     await signIn();
     final e = old();
     await tester.pumpWidget(page(e));
@@ -233,21 +234,25 @@ void main() {
     expect(find.text('Relevance saved · +1 points'), findsOneWidget);
     expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));
 
-    await scrollTo(tester, find.byKey(const ValueKey('verdict_true')));
-    await tester.tap(find.byKey(const ValueKey('verdict_true')));
+    expect(find.byKey(const ValueKey('add_place')), findsNothing, reason: 'it has a place');
+    await scrollTo(tester, find.byKey(const ValueKey('correct')));
+    await tester.tap(find.byKey(const ValueKey('correct')));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('corr_title')), 'Battle of Trenton');
     await tester.enterText(find.byKey(const ValueKey('source_url')), 'not a link');
-    await tester.tap(find.byKey(const ValueKey('verdict_save')));
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
     await tester.pumpAndSettle();
     expect(find.text('Use a full http(s) link'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('source_title')), 'Washington’s letters');
     await tester.enterText(find.byKey(const ValueKey('source_url')), 'https://example.org/l');
-    await tester.tap(find.byKey(const ValueKey('verdict_save')));
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
     await tester.pumpAndSettle();
-    final verdict = (server.requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
-    expect(verdict['value'], true);
-    expect(verdict['source'], {'title': 'Washington’s letters', 'url': 'https://example.org/l'});
-    expect(find.text('Verdict saved · +5 points'), findsOneWidget);
+    final corr = (server.requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
+    expect((corr['kind'], corr['field'], corr['title']), ('correction', 'title', 'Battle of Trenton'));
+    expect(corr['source'], {'title': 'Washington’s letters', 'url': 'https://example.org/l'});
+    expect(find.text('Correction saved · +5 points'), findsOneWidget);
 
     await scrollTo(tester, find.byKey(const ValueKey('comment')));
     await tester.enterText(find.byKey(const ValueKey('comment')), 'My great-grandfather crossed with him.');

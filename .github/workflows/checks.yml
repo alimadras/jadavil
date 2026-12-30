@@ -43,6 +43,8 @@ jobs:
             run: flutter test --timeout 30s test/my_contributions_test.dart
           - name: self-regulation
             run: flutter test --timeout 30s test/rules_ui_test.dart
+          - name: corrections + chronology
+            run: flutter test --timeout 30s test/corrections_chronology_test.dart
           - name: support + submit
             run: flutter test --timeout 30s test/support_submit_test.dart
           - name: timeline

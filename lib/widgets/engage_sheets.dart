@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
+import 'package:jadavil/data/point_rules.dart';
+import 'package:jadavil/models/event.dart';
+import 'package:jadavil/services/search_service.dart';
 import 'package:jadavil/theme.dart';
 
 /// "15 Rajab 300 AH", "c. 1500", "March 44 BCE" from an engage `date` map.
@@ -71,7 +74,7 @@ class _SheetTitle extends StatelessWidget {
       );
 }
 
-/// Source title + optional link, shared by verdict and alternate date.
+/// Source title + optional link, shared by the correction sheet's fields.
 class _SourceFields extends StatelessWidget {
   const _SourceFields({required this.title, required this.url, required this.required});
   final TextEditingController title;
@@ -107,69 +110,185 @@ Map<String, Object?>? _source(TextEditingController title, TextEditingController
   return {'title': t, if (_trimOrNull(url.text) != null) 'url': url.text.trim()};
 }
 
-/// True / not true, with an optional source (+3 points).
-Future<Map<String, Object?>?> showVerdictSheet(BuildContext context, {required bool value}) {
-  final title = TextEditingController(), url = TextEditingController();
-  final form = GlobalKey<FormState>();
-  return _sheet(
-    context,
-    Form(
-      key: form,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _SheetTitle(value ? 'This is true' : 'This is not right',
-            'Naming a source makes your verdict count for more.'),
-        _SourceFields(title: title, url: url, required: false),
-        const SizedBox(height: 8),
-        FilledButton(
-          key: const ValueKey('verdict_save'),
-          onPressed: () {
-            if (!form.currentState!.validate()) return;
-            final src = _source(title, url);
-            Navigator.pop(context, {'value': value, if (src != null) 'source': src});
-          },
-          child: const Text('Save verdict'),
-        ),
-      ]),
-    ),
-  );
+/// What the reader corrects on an event: the title, the date or the place
+/// (a missing place is added the same way). Returns the `correction` item
+/// fields ({field, title | date | place, source?, note?}), or null. The
+/// title and the date need a source; a place does not (readers often just
+/// know it). Several readers backing the same value apply it to the event;
+/// the original stays visible.
+Future<Map<String, Object?>?> showCorrectionSheet(BuildContext context,
+    {required HistEvent event, CorrectionField? field}) {
+  return _sheet(context, _CorrectionForm(event: event, initial: field));
 }
 
-/// Another date for the event, from a source (required).
-Future<Map<String, Object?>?> showAltDateSheet(BuildContext context, {int? defaultYear}) {
-  return _sheet(context, _AltDateForm(defaultYear: defaultYear));
-}
-
-class _AltDateForm extends StatefulWidget {
-  const _AltDateForm({this.defaultYear});
-  final int? defaultYear;
+class _CorrectionForm extends StatefulWidget {
+  const _CorrectionForm({required this.event, this.initial});
+  final HistEvent event;
+  final CorrectionField? initial;
 
   @override
-  State<_AltDateForm> createState() => _AltDateFormState();
+  State<_CorrectionForm> createState() => _CorrectionFormState();
 }
 
-class _AltDateFormState extends State<_AltDateForm> {
+class _CorrectionFormState extends State<_CorrectionForm> {
   final _form = GlobalKey<FormState>();
+  late CorrectionField _field = widget.initial ??
+      (widget.event.needsLocation && widget.event.place == null ? CorrectionField.place : CorrectionField.title);
+
+  // title
+  late final _title = TextEditingController(text: widget.event.title);
+
+  // date
   String _calendar = 'western';
   DatePrecision _precision = DatePrecision.day;
   bool _bce = false;
-  late final _year = TextEditingController(text: widget.defaultYear?.abs().toString() ?? '');
-  int _month = 1;
-  final _day = TextEditingController();
+  late final _year = TextEditingController(text: widget.event.date.displayYear?.abs().toString() ?? '');
+  late int _month = widget.event.date.month;
+  late final _day = TextEditingController(text: '${widget.event.date.day}');
+
+  // place
+  late final _placeName = TextEditingController(text: widget.event.place?.name ?? '');
+  late final _country = TextEditingController(text: widget.event.place?.country ?? '');
+  late final _area = TextEditingController(text: widget.event.place?.area ?? '');
+
   final _srcTitle = TextEditingController(), _srcUrl = TextEditingController();
   final _note = TextEditingController();
 
+  @override
+  void initState() {
+    super.initState();
+    _bce = (widget.event.date.displayYear ?? 1) < 0;
+  }
+
   bool get _hijri => _calendar == 'hijri';
   bool get _needsMonth => _precision == DatePrecision.day || _precision == DatePrecision.month;
-
+  bool get _dated => !widget.event.date.recurring;
+  bool get _addingPlace => widget.event.place == null;
   List<String> get _months => _hijri ? kHijriMonths : kWesternMonths;
+
+  String get _subtitle => switch (_field) {
+        CorrectionField.title => 'Propose a better title. When enough readers agree, the event shows it.',
+        CorrectionField.date => 'If a source puts this on another date, give the date and the source.',
+        CorrectionField.place => _addingPlace
+            ? 'Where did this happen? When enough readers agree, the event gets this place.'
+            : 'Where did this really happen? When enough readers agree, the event moves there.',
+      };
+
+  Map<String, Object?> _value() {
+    switch (_field) {
+      case CorrectionField.title:
+        return {'title': _title.text.trim()};
+      case CorrectionField.date:
+        final y = int.parse(_year.text.trim());
+        // Astronomical years: 1 BCE is 0 (the server's convention).
+        return {
+          'date': {
+            'calendar': _calendar,
+            'year': _bce ? 1 - y : y,
+            if (_needsMonth) 'month': _month,
+            if (_precision == DatePrecision.day) 'day': int.parse(_day.text.trim()),
+            'precision': _precision.name,
+          },
+        };
+      case CorrectionField.place:
+        return {
+          'place': {
+            'name': _placeName.text.trim(),
+            if (_trimOrNull(_country.text) != null) 'country': _country.text.trim(),
+            if (_trimOrNull(_area.text) != null) 'area': _area.text.trim(),
+          },
+        };
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final e = widget.event;
     return Form(
       key: _form,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const _SheetTitle('Another date',
-            'If a source puts this on a different date, add it with the source.'),
+        _SheetTitle(_field == CorrectionField.place && _addingPlace ? 'Add the place' : 'Suggest a correction', _subtitle),
+        SegmentedButton<CorrectionField>(
+          key: const ValueKey('correction_field'),
+          segments: [
+            const ButtonSegment(value: CorrectionField.title, label: Text('Title')),
+            ButtonSegment(value: CorrectionField.date, label: const Text('Date'), enabled: _dated),
+            const ButtonSegment(value: CorrectionField.place, label: Text('Place')),
+          ],
+          selected: {_field},
+          onSelectionChanged: (s) => setState(() => _field = s.first),
+        ),
+        const SizedBox(height: 10),
+        if (_field == CorrectionField.title) ...[
+          Text('Now: ${e.title}', style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12.5)),
+          TextFormField(
+            key: const ValueKey('corr_title'),
+            controller: _title,
+            maxLength: 255,
+            maxLines: 3,
+            minLines: 1,
+            decoration: const InputDecoration(labelText: 'Correct title'),
+            validator: (v) {
+              final t = (v ?? '').trim();
+              if (t.length < 3) return 'Write the title';
+              if (t.toLowerCase().replaceAll(RegExp(r'\s+'), ' ') ==
+                  e.title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ')) {
+                return 'That is the title already';
+              }
+              return null;
+            },
+          ),
+        ],
+        if (_field == CorrectionField.date) ..._dateFields(),
+        if (_field == CorrectionField.place) ...[
+          if (!_addingPlace)
+            Text('Now: ${e.place!.label}', style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12.5)),
+          TextFormField(
+            key: const ValueKey('corr_place'),
+            controller: _placeName,
+            maxLength: 255,
+            decoration: const InputDecoration(labelText: 'Place (city, town, site)'),
+            validator: (v) => (v ?? '').trim().isEmpty ? 'Name the place' : null,
+          ),
+          TextFormField(
+            key: const ValueKey('corr_country'),
+            controller: _country,
+            maxLength: 128,
+            decoration: const InputDecoration(labelText: 'Country (today\'s name)'),
+          ),
+          TextFormField(
+            controller: _area,
+            maxLength: 255,
+            decoration: const InputDecoration(labelText: 'Province or area (optional)'),
+          ),
+        ],
+        _SourceFields(title: _srcTitle, url: _srcUrl, required: _field != CorrectionField.place),
+        TextFormField(
+          key: const ValueKey('corr_note'),
+          controller: _note,
+          maxLength: 500,
+          decoration: const InputDecoration(labelText: 'Note (optional)'),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          key: const ValueKey('corr_save'),
+          onPressed: () {
+            if (!_form.currentState!.validate()) return;
+            final src = _source(_srcTitle, _srcUrl);
+            Navigator.pop(context, {
+              'field': _field.wire,
+              ..._value(),
+              if (src != null) 'source': src,
+              if (_trimOrNull(_note.text) != null) 'note': _note.text.trim(),
+            });
+          },
+          child: Text(_field == CorrectionField.place && _addingPlace ? 'Add place' : 'Send correction'),
+        ),
+      ]),
+    );
+  }
+
+  List<Widget> _dateFields() => [
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'western', label: Text('Gregorian')),
@@ -246,36 +365,119 @@ class _AltDateFormState extends State<_AltDateForm> {
             title: const Text('Before the Common Era (BCE)'),
             onChanged: (v) => setState(() => _bce = v ?? false),
           ),
-        _SourceFields(title: _srcTitle, url: _srcUrl, required: true),
-        TextFormField(
+      ];
+}
+
+/// One correction proposal as a line: "Title: …", "Date: 7 Ramadan 362 AH",
+/// "Place: Cairo · Egypt".
+String describeCorrection(String? field, Map<String, dynamic> value) {
+  switch (CorrectionField.parse(field)) {
+    case CorrectionField.title:
+      return 'Title: ${value['title'] ?? ''}';
+    case CorrectionField.date:
+      final d = value['date'];
+      return 'Date: ${d is Map ? formatEngageDate(d.cast()) : '?'}';
+    case CorrectionField.place:
+      final parts = [value['name'], value['area'], value['country']].whereType<String>().where((s) => s.isNotEmpty);
+      return 'Place: ${parts.join(' · ')}';
+    case null:
+      return '';
+  }
+}
+
+/// "Part of the same story": search for another event and link this one to
+/// it. Returns the `link` item fields ({target_id, note?}), or null.
+Future<Map<String, Object?>?> showLinkSheet(BuildContext context, {required HistEvent event}) {
+  return _sheet(context, _LinkForm(event: event));
+}
+
+class _LinkForm extends StatefulWidget {
+  const _LinkForm({required this.event});
+  final HistEvent event;
+
+  @override
+  State<_LinkForm> createState() => _LinkFormState();
+}
+
+class _LinkFormState extends State<_LinkForm> {
+  final _q = TextEditingController();
+  final _note = TextEditingController();
+  SearchResults? _results;
+  HistEvent? _picked;
+
+  Future<void> _search() async {
+    final t = _q.text.trim();
+    if (t.isEmpty) return;
+    final r = SearchResults(SearchQuery(text: t, fatimidOnly: widget.event.section == 'fatimid'));
+    setState(() {
+      _results = r;
+      _picked = null;
+    });
+    await r.start();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _results;
+    final found = r == null ? const <HistEvent>[] : [for (final e in r.events) if (e.id != widget.event.id) e];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const _SheetTitle('Part of the same story',
+          'Link an event that belongs to this one\'s story (what led to it, what came of it). '
+              'Linked events show in each other\'s chronology once enough readers agree.'),
+      Row(children: [
+        Expanded(
+          child: TextField(
+            key: const ValueKey('link_query'),
+            controller: _q,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _search(),
+            decoration: const InputDecoration(labelText: 'Find the other event (words of its title)'),
+          ),
+        ),
+        IconButton(key: const ValueKey('link_search'), onPressed: _search, icon: const Icon(Icons.search)),
+      ]),
+      if (r != null && r.loading) const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator())),
+      if (r != null && r.error != null)
+        const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text('Search needs a connection.', style: TextStyle(color: AppColors.onSurfaceMuted)),
+        ),
+      if (r != null && !r.loading && r.error == null && found.isEmpty)
+        const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text('No event matches.', style: TextStyle(color: AppColors.onSurfaceMuted)),
+        ),
+      for (final e in found.take(20))
+        ListTile(
+          key: ValueKey('link_pick_${e.id}'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          selected: _picked?.id == e.id,
+          leading: Icon(_picked?.id == e.id ? Icons.check_circle : Icons.circle_outlined,
+              color: _picked?.id == e.id ? AppColors.accent : AppColors.onSurfaceMuted),
+          onTap: () => setState(() => _picked = e),
+          title: Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text([e.date.yearLabel, e.place?.label].whereType<String>().join(' · ')),
+        ),
+      if (_picked != null)
+        TextField(
           controller: _note,
           maxLength: 500,
-          decoration: const InputDecoration(labelText: 'Note (optional)'),
+          decoration: const InputDecoration(labelText: 'How are they linked? (optional)'),
         ),
-        const SizedBox(height: 8),
-        FilledButton(
-          key: const ValueKey('alt_save'),
-          onPressed: () {
-            if (!_form.currentState!.validate()) return;
-            final y = int.parse(_year.text.trim());
-            // Astronomical years: 1 BCE is 0 (the server's convention).
-            final year = _bce ? 1 - y : y;
-            Navigator.pop(context, {
-              'date': {
-                'calendar': _calendar,
-                'year': year,
-                if (_needsMonth) 'month': _month,
-                if (_precision == DatePrecision.day) 'day': int.parse(_day.text.trim()),
-                'precision': _precision.name,
-              },
-              'source': _source(_srcTitle, _srcUrl),
-              if (_trimOrNull(_note.text) != null) 'note': _note.text.trim(),
-            });
-          },
-          child: const Text('Add date'),
-        ),
-      ]),
-    );
+      const SizedBox(height: 8),
+      FilledButton(
+        key: const ValueKey('link_save'),
+        onPressed: _picked == null
+            ? null
+            : () => Navigator.pop(context, {
+                  'target_id': _picked!.id,
+                  if (_trimOrNull(_note.text) != null) 'note': _note.text.trim(),
+                }),
+        child: const Text('Link events'),
+      ),
+    ]);
   }
 }
 

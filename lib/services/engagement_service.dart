@@ -46,9 +46,11 @@ class EngagementService {
   }
 
   /// The local key of an engagement: one per relevance / verdict / witness
-  /// per event, one translation per language, and every comment and
-  /// alternate date on its own.
-  static String okey(int eventId, EngageKind kind, {String? lang, String? clientId}) {
+  /// per event, one translation per language, one correction per field, one
+  /// story link per other event, and every comment and alternate date on
+  /// its own. Mirrors the server's ukey, so an offline edit replaces the
+  /// queued one.
+  static String okey(int eventId, EngageKind kind, {String? lang, String? clientId, String? field, int? target}) {
     switch (kind) {
       case EngageKind.relevance:
       case EngageKind.verdict:
@@ -56,6 +58,10 @@ class EngagementService {
         return '$eventId:${kind.wire}:';
       case EngageKind.translation:
         return '$eventId:translation:$lang';
+      case EngageKind.correction:
+        return '$eventId:correction:$field';
+      case EngageKind.link:
+        return '$eventId:link:e$target';
       case EngageKind.comment:
       case EngageKind.altDate:
         return '$eventId:${kind.wire}:$clientId';
@@ -89,7 +95,11 @@ class EngagementService {
       throw StateError('Sign in to take part');
     }
     final clientId = _newClientId();
-    final key = okey(eventId, kind, lang: fields['lang'] as String?, clientId: clientId);
+    final key = okey(eventId, kind,
+        lang: fields['lang'] as String?,
+        clientId: clientId,
+        field: fields['field'] as String?,
+        target: (fields['target_id'] as num?)?.toInt());
     final item = <String, Object?>{
       'client_id': clientId,
       'event_id': eventId,
@@ -205,7 +215,9 @@ class EngagementService {
           if (kind == null) continue;
           final key = okey(eventId, kind,
               lang: m['lang'] as String?,
-              clientId: kind == EngageKind.comment ? m['client_id'] as String? : '${m['id']}');
+              clientId: kind == EngageKind.comment ? m['client_id'] as String? : '${m['id']}',
+              field: m['field'] as String?,
+              target: (m['target_id'] as num?)?.toInt());
           rows[key] = {
             ...m,
             'event_id': eventId,
@@ -246,11 +258,11 @@ class EngagementService {
     return body;
   }
 
-  /// Everyone's translations and other dates on an event, with support.
+  /// Everyone's translations, corrections and story links on an event, with support.
   Future<Map<String, dynamic>> proposals(int eventId) =>
       SyncService.instance.call({'op': 'proposals', 'event_id': eventId});
 
-  /// Agree with (or withdraw from) a translation or other date. Online
+  /// Agree with (or withdraw from) a translation, correction or story link. Online
   /// only: a vote is cheap to redo, so it is not queued.
   Future<int> vote(int engagementId, bool value) async {
     final b = await SyncService.instance.call({'op': 'vote', 'engagement_id': engagementId, 'value': value});

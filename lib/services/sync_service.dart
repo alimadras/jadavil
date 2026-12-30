@@ -151,6 +151,20 @@ class SyncService {
         more: res['more'] == true, beforeId: (res['before_id'] as num?)?.toInt());
   }
 
+  /// Events from the years a reader can have lived through (op `recent`:
+  /// the server's "I was there" window), most relevant first. Online only;
+  /// the events are cached so their pages and marks work later offline.
+  Future<List<HistEvent>> loadRecent({int limit = 150, List<String>? sections}) async {
+    final res = await _post({
+      'op': 'recent',
+      'limit': limit,
+      if (sections != null && sections.isNotEmpty) 'sections': sections,
+    });
+    final raw = [for (final e in res['events'] as List) (e as Map).cast<String, dynamic>()];
+    await DBHelper.instance.upsertEvents(raw);
+    return [for (final e in raw) HistEvent.fromJson(e)];
+  }
+
   /// One event, refreshed from the server when possible.
   Future<HistEvent?> loadEvent(int id) async {
     final cached = await DBHelper.instance.eventById(id);

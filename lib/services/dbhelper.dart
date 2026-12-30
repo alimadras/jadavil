@@ -484,6 +484,19 @@ class DBHelper {
     return out;
   }
 
+  /// Events the reader said "I was there" to (on this phone).
+  Future<Set<int>> witnessedIds() async {
+    final db = await _open();
+    if (db == null) {
+      return {
+        for (final e in _memMine.entries)
+          if (e.value.containsKey('${e.key}:witness:')) e.key,
+      };
+    }
+    final rows = await db.query('mine', columns: ['event_id'], where: 'okey LIKE ?', whereArgs: ['%:witness:']);
+    return {for (final r in rows) r['event_id'] as int};
+  }
+
   /// Cached events with these ids (missing ones are skipped).
   Future<List<HistEvent>> eventsByIds(Iterable<int> ids) async {
     final list = ids.toList();

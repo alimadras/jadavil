@@ -17,7 +17,14 @@ enum EngageKind {
   altDate('alt_date', PointRule(10, dailyCap: 50)),
   translation('translation', PointRule(5, dailyCap: 100)),
   comment('comment', PointRule(2, dailyCap: 20)),
-  witness('witness', PointRule(5, bonus: 5, dailyCap: 50));
+  witness('witness', PointRule(5, bonus: 5, dailyCap: 50)),
+
+  /// A corrected title, date or place (one per field per reader); the
+  /// server adds [kCorrectionAppliedBonus] once readers' support applies it.
+  correction('correction', PointRule(5, dailyCap: 50)),
+
+  /// "Part of the same story": links two events in their chronology.
+  link('link', PointRule(2, dailyCap: 30));
 
   const EngageKind(this.wire, this.rule);
 
@@ -35,6 +42,31 @@ enum EngageKind {
 
 /// Most alternate dates one reader may propose per event (server: same).
 const kAltDatesPerEventMax = 3;
+
+/// Server JDV_RULES['correction']['applied_bonus'] / ['link']['applied_bonus'].
+const kCorrectionAppliedBonus = 15;
+const kLinkAppliedBonus = 5;
+
+/// Most story links one reader may propose from one event (server: same).
+const kLinksPerEventMax = 10;
+
+/// What a correction can change, with the wire name the server uses.
+enum CorrectionField {
+  title('title', 'Title'),
+  date('date', 'Date'),
+  place('place', 'Place');
+
+  const CorrectionField(this.wire, this.label);
+  final String wire;
+  final String label;
+
+  static CorrectionField? parse(String? s) {
+    for (final f in values) {
+      if (f.wire == s) return f;
+    }
+    return null;
+  }
+}
 
 /// How many years back "I was there" is offered (server default: same).
 const kWitnessYears = 100;
