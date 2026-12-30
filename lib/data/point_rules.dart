@@ -48,7 +48,7 @@ const kCorrectionAppliedBonus = 15;
 const kLinkAppliedBonus = 5;
 
 /// Most story links one reader may propose from one event (server: same).
-const kLinksPerEventMax = 10;
+const kLinksPerEventMax = 50;
 
 /// People one reader may propose for one event (server: PERSON_PROPOSALS_MAX).
 const kPersonProposalsMax = 10;

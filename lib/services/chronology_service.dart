@@ -46,11 +46,13 @@ class ThreadItem {
 }
 
 /// Where a thread comes from: readers' story links, a shared Wikipedia
-/// topic (a war, a dynasty), or a shared person.
+/// topic (a war, a dynasty), a shared person, or a shared book / document
+/// (most of the Fatimid section's chronology).
 enum ThreadKind {
   readers('readers'),
   topic('topic'),
-  person('person');
+  person('person'),
+  source('source');
 
   const ThreadKind(this.wire);
   final String wire;
@@ -99,13 +101,33 @@ class ThreadSummary {
       );
 }
 
-/// A whole thread in time order (`thread` op), for stepping through it.
+/// A thread in time order (`thread` op), for stepping through it. A long
+/// one (a book) comes as the part around the event asked for: [events]
+/// starts at index [offset] of the [total].
 class FullThread {
-  const FullThread({required this.kind, required this.id, required this.title, this.subtitle, required this.events});
+  const FullThread({
+    required this.kind,
+    required this.id,
+    required this.title,
+    this.subtitle,
+    required this.events,
+    this.offset = 0,
+    int? total,
+  }) : total = total ?? events.length;
   final ThreadKind kind;
   final int id;
   final String title;
   final String? subtitle;
+  final List<ThreadItem> events;
+  final int offset;
+  final int total;
+}
+
+/// Events close in time to one event (`nearby` op): [unit] is `day` for a
+/// day-precise event (the day before / same day / day after), else `year`.
+class NearbyEvents {
+  const NearbyEvents({this.unit, required this.events});
+  final String? unit;
   final List<ThreadItem> events;
 }
 
@@ -116,24 +138,36 @@ class ChronologyService {
   static final ChronologyService instance = ChronologyService._();
 
   Future<List<ThreadSummary>> threadsOf(int eventId, {int perSide = 3}) async {
-    final body = await SyncService.instance.call({'op': 'chronology', 'event_id': eventId, 'per_side': perSide});
+    final body = await SyncService.instance.call({'op': 'chronology', 'event_id': eventId, 'per_side': perSide, 'with_sources': true});
     return [
       for (final t in (body['threads'] as List? ?? const []))
         ThreadSummary.fromJson((t as Map).cast<String, dynamic>()),
     ];
   }
 
-  Future<FullThread> thread(ThreadKind kind, int id) async {
-    final body = await SyncService.instance.call({'op': 'thread', 'kind': kind.wire, 'id': id});
+  Future<FullThread> thread(ThreadKind kind, int id, {int? around}) async {
+    final body = await SyncService.instance
+        .call({'op': 'thread', 'kind': kind.wire, 'id': id, if (around != null) 'around': around});
+    final events = _items(body['events']);
     return FullThread(
       kind: kind,
       id: id,
       title: body['title'] as String? ?? '',
       subtitle: body['subtitle'] as String?,
-      events: [
-        for (final e in (body['events'] as List? ?? const []))
-          ThreadItem.fromJson((e as Map).cast<String, dynamic>()),
-      ],
+      events: events,
+      offset: (body['offset'] as num?)?.toInt() ?? 0,
+      total: (body['total'] as num?)?.toInt() ?? events.length,
     );
   }
+
+  /// [step] −1 the day (or year) before, 0 the same, 1 the one after.
+  Future<NearbyEvents> nearby(int eventId, int step, {int limit = 50}) async {
+    final body =
+        await SyncService.instance.call({'op': 'nearby', 'event_id': eventId, 'step': step, 'limit': limit});
+    return NearbyEvents(unit: body['unit'] as String?, events: _items(body['events']));
+  }
+
+  static List<ThreadItem> _items(Object? list) => [
+        for (final e in (list as List? ?? const [])) ThreadItem.fromJson((e as Map).cast<String, dynamic>()),
+      ];
 }

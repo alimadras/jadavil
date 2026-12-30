@@ -1227,6 +1227,52 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call({"op": "thread", "kind": "nope", "id": 1})[0], 400)
         self.assertEqual(self.call({"op": "chronology", "event_id": 99999999})[0], 404)
 
+    def test_66a_source_threads_and_nearby(self):
+        self.rules_setup()
+        ids = [int(x["id"]) for x in self.sql(
+            "SELECT id FROM jdv_events WHERE status <> 'removed' AND section = 'general' AND jdn IS NOT NULL "
+            "AND recurring = 0 ORDER BY jdn LIMIT 5")]
+        # Four events from one book (one gated), one from a parsed document.
+        self.sql("".join(
+            f"INSERT INTO jdv_sources (event_id, ord, kind, title, work, author) "
+            f"VALUES ({i}, 90, 'book', 'عيون الأخبار', 'Uyun al-Akhbar', 'Idris Imaduddin');" for i in ids[:4])
+            + f"INSERT INTO jdv_sources (event_id, ord, kind, title) VALUES ({ids[4]}, 90, 'document', 'notes.xlsx');"
+            + f"UPDATE jdv_events SET section = 'fatimid' WHERE id = {ids[3]};")
+        r = self.call({"op": "rebuildTopics", "limit": 2000})[1]
+        self.assertGreaterEqual(r["sources"], 5, r)
+        old = self.call({"op": "chronology", "event_id": ids[1], "per_side": 1})[1]
+        self.assertEqual([t for t in old["threads"] if t["kind"] == "source"], [], "older apps don't get them")
+        ch = self.call({"op": "chronology", "event_id": ids[1], "per_side": 1, "with_sources": True})[1]
+        book = [t for t in ch["threads"] if t["kind"] == "source"]
+        self.assertEqual(len(book), 1, ch)
+        b = book[0]
+        self.assertEqual((b["title"], b["subtitle"]), ("Uyun al-Akhbar", "عيون الأخبار · Idris Imaduddin"))
+        self.assertEqual((b["total"], b["position"]), (3, 1), "the gated event is left out")
+        self.assertEqual([x["id"] for x in b["events"]], ids[:3])
+        full = self.call({"op": "thread", "kind": "source", "id": b["id"], "around": ids[2]})[1]
+        self.assertEqual(([x["id"] for x in full["events"]], full["offset"]), (ids[:3], 0))
+        self.assertEqual(self.call({"op": "thread", "kind": "source", "id": 99999999})[0], 404)
+        # One event alone is no thread.
+        self.assertEqual([t for t in self.call({"op": "chronology", "event_id": ids[4], "with_sources": True})[1]["threads"]
+                          if t["kind"] == "source"], [])
+
+        # nearby: the day before / same day / day after, by JDN.
+        a, b2, c = ids[0], ids[1], ids[2]
+        jdn = int(self.sql(f"SELECT jdn FROM jdv_events WHERE id = {a}")[0]["jdn"])
+        self.sql(f"UPDATE jdv_events SET date_precision = 'day' WHERE id = {a};"
+                 f"UPDATE jdv_events SET jdn = {jdn + 1}, date_precision = 'day' WHERE id = {b2};"
+                 f"UPDATE jdv_events SET jdn = {jdn}, date_precision = 'day' WHERE id = {c};")
+        nb = lambda e, st: self.call({"op": "nearby", "event_id": e, "step": st})[1]
+        self.assertEqual(nb(a, 1)["unit"], "day")
+        self.assertIn(b2, [x["id"] for x in nb(a, 1)["events"]])
+        self.assertIn(c, [x["id"] for x in nb(a, 0)["events"]])
+        self.assertNotIn(a, [x["id"] for x in nb(a, 0)["events"]], "not itself")
+        self.assertIn(a, [x["id"] for x in nb(b2, -1)["events"]])
+        self.assertEqual(self.call({"op": "nearby", "event_id": a, "step": 2})[0], 400)
+        # A year-precise event looks at years instead.
+        self.sql(f"UPDATE jdv_events SET date_precision = 'year' WHERE id = {a}")
+        self.assertEqual(nb(a, 0)["unit"], "year")
+
     def test_67_admin_grants_points(self):
         self.rules_setup()
         before = self.points(2)

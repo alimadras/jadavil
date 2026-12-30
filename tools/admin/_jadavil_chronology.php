@@ -18,7 +18,10 @@ declare(strict_types=1);
 
 const THREAD_MAX = 500;            // events one thread returns at most
 const THREAD_TOO_BROAD = 2000;     // a topic or person with more events is no story
-const LINKS_PER_EVENT_MAX = 10;    // story links one reader proposes from one event
+const LINKS_PER_EVENT_MAX = 50;    // story links one reader proposes from one event
+const SOURCE_THREAD_MAX = 5000;    // a book's thread: longer ones are still a chronology, up to this
+const SOURCE_THREAD_KINDS = ['book', 'document'];  // jdv_sources kinds that make a thread
+const NEARBY_LIMIT_MAX = 100;
 
 /** Topic key: the wikidata id when there is one, else the title. */
 function jdv_topic_key(?string $wikidata, string $title): string {
@@ -57,8 +60,52 @@ function jdv_candidate_topics(array $c): array {
     return array_values($out);
 }
 
-/** Rebuild one event's topics from its candidate row. */
+/**
+ * Rebuild one event's source threads from its jdv_sources rows: one per
+ * book or parsed document, keyed by kind + the work's name (English when
+ * known, else the title as written). Returns how many.
+ */
+function jdv_rebuild_source_threads(int $eventId): int {
+    $del = db()->prepare("DELETE FROM jdv_event_source_threads WHERE event_id = ?");
+    $del->bind_param('i', $eventId);
+    $del->execute();
+    $del->close();
+    $q = db()->prepare("SELECT kind, title, work, author FROM jdv_sources
+                         WHERE event_id = ? AND kind IN (" . jdv_placeholders(count(SOURCE_THREAD_KINDS)) . ")");
+    jdv_bind($q, 'i' . str_repeat('s', count(SOURCE_THREAD_KINDS)), array_merge([$eventId], SOURCE_THREAD_KINDS));
+    $n = 0;
+    $seen = [];
+    foreach (fetch_all($q) as $r) {
+        $work = trim((string)($r['work'] ?? ''));
+        $title = trim((string)($r['title'] ?? ''));
+        $name = $work !== '' ? $work : $title;
+        if ($name === '') continue;
+        $key = sha1($r['kind'] . ':' . jdv_norm_key($name));
+        if (isset($seen[$key])) continue;
+        $seen[$key] = true;
+        $show = mb_substr($name, 0, 500, 'UTF-8');
+        $orig = $work !== '' && $title !== '' && $title !== $work ? mb_substr($title, 0, 500, 'UTF-8') : null;
+        $author = $r['author'] === null || $r['author'] === '' ? null : mb_substr((string)$r['author'], 0, 500, 'UTF-8');
+        $ins = db()->prepare(
+            "INSERT INTO jdv_source_threads (source_key, title, original, author) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), original = COALESCE(original, VALUES(original)),
+                                     author = COALESCE(author, VALUES(author))");
+        $ins->bind_param('ssss', $key, $show, $orig, $author);
+        $ins->execute();
+        $tid = (int)db()->insert_id;
+        $ins->close();
+        $link = db()->prepare("INSERT IGNORE INTO jdv_event_source_threads (event_id, thread_id) VALUES (?, ?)");
+        $link->bind_param('ii', $eventId, $tid);
+        $link->execute();
+        $link->close();
+        $n++;
+    }
+    return $n;
+}
+
+/** Rebuild one event's topics from its candidate row (and its source threads). */
 function jdv_rebuild_topics(int $eventId, array $c): int {
+    jdv_rebuild_source_threads($eventId);
     $del = db()->prepare("DELETE FROM jdv_event_topics WHERE event_id = ?");
     $del->bind_param('i', $eventId);
     $del->execute();
@@ -94,16 +141,25 @@ function jdv_rebuild_topics_batch(int $afterId, int $limit): array {
     $stmt->bind_param('ii', $afterId, $limit);
     $rows = fetch_all($stmt);
     $topics = 0;
+    $sources = 0;
     db()->begin_transaction();
     try {
         foreach ($rows as $r) $topics += jdv_rebuild_topics((int)$r['event_id'], $r);
+        if ($rows !== []) {
+            $ids = array_map(function ($r) { return (int)$r['event_id']; }, $rows);
+            $c = db()->prepare("SELECT COUNT(*) AS n FROM jdv_event_source_threads
+                                 WHERE event_id IN (" . jdv_placeholders(count($ids)) . ")");
+            jdv_bind($c, str_repeat('i', count($ids)), $ids);
+            $sources = (int)fetch_one($c)['n'];
+        }
         db()->commit();
     } catch (Throwable $e) {
         db()->rollback();
         throw $e;
     }
     $last = $rows === [] ? $afterId : (int)end($rows)['event_id'];
-    return ['events' => count($rows), 'topics' => $topics, 'after_id' => $last, 'more' => count($rows) === $limit];
+    return ['events' => count($rows), 'topics' => $topics, 'sources' => $sources,
+            'after_id' => $last, 'more' => count($rows) === $limit];
 }
 
 // ---- story links (readers) --------------------------------------------------
@@ -282,11 +338,12 @@ function jdv_thread_items(array $ids, ?array $user, bool $datedOnly = true): arr
 
 /** Event ids in a topic's or a person's thread (capped). */
 function jdv_thread_member_ids(string $kind, int $id): array {
-    $sql = $kind === 'topic'
-        ? "SELECT event_id FROM jdv_event_topics WHERE topic_id = ? LIMIT ?"
-        : "SELECT DISTINCT event_id FROM jdv_event_people WHERE person_id = ? LIMIT ?";
+    $sql = [
+        'topic' => "SELECT event_id FROM jdv_event_topics WHERE topic_id = ? LIMIT ?",
+        'source' => "SELECT event_id FROM jdv_event_source_threads WHERE thread_id = ? LIMIT ?",
+    ][$kind] ?? "SELECT DISTINCT event_id FROM jdv_event_people WHERE person_id = ? LIMIT ?";
     $stmt = db()->prepare($sql);
-    $lim = THREAD_TOO_BROAD + 1;
+    $lim = jdv_thread_cap($kind) + 1;
     $stmt->bind_param('ii', $id, $lim);
     return array_map(function ($r) { return (int)$r['event_id']; }, fetch_all($stmt));
 }
@@ -310,10 +367,15 @@ function jdv_linked_component(int $eventId): array {
     return array_keys($seen);
 }
 
+/** Most events a thread of this kind may have and still be one (a book's can be long). */
+function jdv_thread_cap(string $kind): int {
+    return $kind === 'source' ? SOURCE_THREAD_MAX : THREAD_TOO_BROAD;
+}
+
 /** One thread as the app shows it: title, total, and this event's place in it. */
 function jdv_thread(string $kind, int $id, string $title, ?string $subtitle, array $memberIds, int $eventId,
                     ?array $user, int $perSide): ?array {
-    if (count($memberIds) < 2 || count($memberIds) > THREAD_TOO_BROAD) return null;
+    if (count($memberIds) < 2 || count($memberIds) > jdv_thread_cap($kind)) return null;
     $items = jdv_thread_items($memberIds, $user);
     $pos = null;
     foreach ($items as $i => $it) if ($it['id'] === $eventId) { $pos = $i; break; }
@@ -331,7 +393,7 @@ function jdv_thread(string $kind, int $id, string $title, ?string $subtitle, arr
  * of, readers' story first, then topics (the narrower first), then people,
  * each with this event's position and its neighbours in time.
  */
-function jdv_chronology(?array $user, int $eventId, int $perSide): array {
+function jdv_chronology(?array $user, int $eventId, int $perSide, bool $withSources = false): array {
     $ev = event_by_id($eventId, $user);
     if ($ev === null) fail(404, 'not_found');
     $threads = [];
@@ -351,6 +413,18 @@ function jdv_chronology(?array $user, int $eventId, int $perSide): array {
                             jdv_thread_member_ids('topic', (int)$r['id']), $eventId, $user, $perSide);
             if ($t !== null) $threads[] = $t;
         }
+        // The books it comes from: for the Fatimid section, its main chronology.
+        // Only for apps that know the kind (older ones would open it as a topic).
+        $stmt = !$withSources ? null : db()->prepare(
+            "SELECT st.id, st.title, st.original, st.author
+               FROM jdv_event_source_threads est JOIN jdv_source_threads st ON st.id = est.thread_id
+              WHERE est.event_id = ? ORDER BY st.id");
+        if ($stmt !== null) $stmt->bind_param('i', $eventId);
+        foreach ($stmt === null ? [] : fetch_all($stmt) as $r) {
+            $t = jdv_thread('source', (int)$r['id'], $r['title'], jdv_source_subtitle($r),
+                            jdv_thread_member_ids('source', (int)$r['id']), $eventId, $user, $perSide);
+            if ($t !== null) $threads[] = $t;
+        }
         foreach ($ev['people'] as $p) {
             $t = jdv_thread('person', (int)$p['id'], $p['name'], $p['description'],
                             jdv_thread_member_ids('person', (int)$p['id']), $eventId, $user, $perSide);
@@ -360,12 +434,19 @@ function jdv_chronology(?array $user, int $eventId, int $perSide): array {
     return ['event_id' => $eventId, 'threads' => $threads];
 }
 
+/** "عيون الأخبار · al-Qadi al-Numan": what a source thread's title leaves out. */
+function jdv_source_subtitle(array $r): ?string {
+    $s = implode(' · ', array_filter([$r['original'] ?? null, $r['author'] ?? null]));
+    return $s === '' ? null : $s;
+}
+
 /**
- * op thread {kind: topic|person|readers, id, event_id?}: the whole thread
- * in time order (≤ THREAD_MAX items), for stepping Earlier / Later. For
- * readers, id is an event in the story.
+ * op thread {kind: topic|person|readers|source, id, around?}: the thread in
+ * time order, for stepping Earlier / Later. One longer than THREAD_MAX
+ * comes as the THREAD_MAX events around event `around` (`offset` says
+ * where they start). For readers, id is an event in the story.
  */
-function jdv_thread_full(?array $user, string $kind, int $id): array {
+function jdv_thread_full(?array $user, string $kind, int $id, int $around = 0): array {
     if ($kind === 'readers') {
         if (event_by_id($id, $user) === null) fail(404, 'not_found');
         $members = jdv_linked_component($id);
@@ -378,6 +459,13 @@ function jdv_thread_full(?array $user, string $kind, int $id): array {
         if ($t === null) fail(404, 'not_found');
         $members = jdv_thread_member_ids('topic', $id);
         [$title, $subtitle] = [$t['title'], $t['description']];
+    } elseif ($kind === 'source') {
+        $stmt = db()->prepare("SELECT title, original, author FROM jdv_source_threads WHERE id = ?");
+        $stmt->bind_param('i', $id);
+        $t = fetch_one($stmt);
+        if ($t === null) fail(404, 'not_found');
+        $members = jdv_thread_member_ids('source', $id);
+        [$title, $subtitle] = [$t['title'], jdv_source_subtitle($t)];
     } else {
         $stmt = db()->prepare("SELECT name, description FROM jdv_people WHERE id = ?");
         $stmt->bind_param('i', $id);
@@ -386,10 +474,54 @@ function jdv_thread_full(?array $user, string $kind, int $id): array {
         $members = jdv_thread_member_ids('person', $id);
         [$title, $subtitle] = [$p['name'], $p['description']];
     }
-    $items = count($members) > THREAD_TOO_BROAD ? [] : jdv_thread_items($members, $user);
+    $items = count($members) > jdv_thread_cap($kind) ? [] : jdv_thread_items($members, $user);
+    $from = 0;
+    if (count($items) > THREAD_MAX && $around > 0) {
+        foreach ($items as $i => $it) {
+            if ($it['id'] === $around) { $from = $i - intdiv(THREAD_MAX, 2); break; }
+        }
+        $from = max(0, min($from, count($items) - THREAD_MAX));
+    }
     return ['kind' => $kind, 'id' => $id, 'title' => $title, 'subtitle' => $subtitle,
-            'total' => count($items), 'events' => array_slice($items, 0, THREAD_MAX),
+            'total' => count($items), 'offset' => $from, 'events' => array_slice($items, $from, THREAD_MAX),
             'truncated' => count($items) > THREAD_MAX];
+}
+
+/**
+ * op nearby {event_id, step: -1|0|1, limit}: other events close in time,
+ * to link into a story quickly. A day-precise event gives the day before,
+ * the same day or the day after (by JDN, so either calendar); anything
+ * less precise gives the year before / same / after, counted in the
+ * calendar it was recorded in. Most relevant first.
+ */
+function jdv_nearby(?array $user, int $eventId, int $step, int $limit): array {
+    $ev = event_by_id($eventId, $user);
+    if ($ev === null) fail(404, 'not_found');
+    $d = $ev['date'];
+    if ($d['jdn'] === null || $d['recurring']) return ['unit' => null, 'events' => []];
+    $sections = jdv_allowed_sections($user);
+    $where = "e.id <> ? AND e.recurring = 0 AND e.jdn IS NOT NULL
+              AND e.status IN (" . jdv_placeholders(count(EVENT_STATUSES_VISIBLE)) . ")
+              AND e.section IN (" . jdv_placeholders(count($sections)) . ")";
+    if ($d['precision'] === 'day') {
+        $unit = 'day';
+        $cond = 'e.jdn = ?';
+        $val = (int)$d['jdn'] + $step;
+    } elseif ($d['calendar_origin'] === 'hijri' && $d['hijri'] !== null) {
+        $unit = 'year';
+        $cond = 'e.hijri_year = ?';
+        $val = (int)$d['hijri']['y'] + $step;
+    } else {
+        $unit = 'year';
+        $cond = 'e.date_year = ?';
+        $val = (int)$d['year'] + $step;
+    }
+    $stmt = db()->prepare("SELECT e.id FROM jdv_events e WHERE $where AND $cond
+                            ORDER BY e.relevance_score DESC, e.id LIMIT ?");
+    jdv_bind($stmt, 'i' . str_repeat('s', count(EVENT_STATUSES_VISIBLE) + count($sections)) . 'ii',
+        array_merge([$eventId], EVENT_STATUSES_VISIBLE, $sections, [$val, $limit]));
+    $ids = array_map(function ($r) { return (int)$r['id']; }, fetch_all($stmt));
+    return ['unit' => $unit, 'events' => jdv_thread_items($ids, $user)];
 }
 
 /** Admin list: readers' story links, newest first, with both events and whether they show. */

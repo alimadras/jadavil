@@ -301,8 +301,49 @@ class _EngagePanelState extends State<EngagePanel> {
 
   Future<void> _link() async {
     if (!await _ensureSignedIn() || !mounted) return;
-    final f = await showLinkSheet(context, event: widget.event);
-    if (f != null) await _submit(EngageKind.link, f, 'Story link');
+    final prefix = '$_id:${EngageKind.link.wire}:e';
+    final linked = {
+      for (final k in _mine.keys)
+        if (k.startsWith(prefix)) int.tryParse(k.substring(prefix.length)),
+    }.whereType<int>().toSet();
+    final f = await showLinkSheet(context,
+        event: widget.event, linked: linked, room: kLinksPerEventMax - _all(EngageKind.link).length);
+    if (f == null || !mounted) return;
+    final targets = [for (final t in (f['targets'] as List? ?? const [])) (t as num).toInt()];
+    if (targets.length == 1) {
+      await _submit(EngageKind.link, {'target_id': targets.single, if (f['note'] != null) 'note': f['note']}, 'Story link');
+      return;
+    }
+    if (targets.isEmpty || _busy) return;
+    // Several at once: each is its own link (one per target), one message.
+    setState(() => _busy = true);
+    var saved = 0, queued = 0, points = 0;
+    final errors = <String>{};
+    try {
+      for (final t in targets) {
+        final r = await EngagementService.instance
+            .submit(_id, EngageKind.link, {'target_id': t, if (f['note'] != null) 'note': f['note']});
+        if (r.error != null) {
+          errors.add(_errors[r.error] ?? r.error!);
+        } else {
+          saved++;
+          if (!r.sent) queued++;
+          points += r.estimatedPoints;
+        }
+      }
+      if (!mounted) return;
+      _snack([
+        '$saved story links saved',
+        if (queued > 0) 'will send when you are online' else if (points > 0) '+$points points',
+        if (errors.isNotEmpty) '${targets.length - saved} not saved: ${errors.join(' ')}',
+      ].join(' · '));
+      unawaited(_loadProposals());
+      if (saved > queued) widget.onEventChanged?.call();
+    } catch (e) {
+      if (mounted) _snack('Not saved: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _translate() async {

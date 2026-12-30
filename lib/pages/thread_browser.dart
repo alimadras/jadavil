@@ -41,7 +41,7 @@ class _ThreadBrowserState extends State<ThreadBrowser> {
   Future<void> _loadThread() async {
     setState(() => _failed = false);
     try {
-      final t = await ChronologyService.instance.thread(widget.kind, widget.id);
+      final t = await ChronologyService.instance.thread(widget.kind, widget.id, around: widget.startEventId);
       if (!mounted) return;
       final at = t.events.indexWhere((e) => e.id == widget.startEventId);
       setState(() {
@@ -78,7 +78,7 @@ class _ThreadBrowserState extends State<ThreadBrowser> {
 
   Widget _bar() {
     final t = _thread;
-    final total = t?.events.length ?? 0;
+    final total = t?.total ?? 0;
     return SafeArea(
       child: Container(
         decoration: const BoxDecoration(
@@ -95,7 +95,7 @@ class _ThreadBrowserState extends State<ThreadBrowser> {
           ),
           Expanded(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(t == null ? '…' : '${_i + 1} of $total',
+              Text(t == null ? '…' : '${t.offset + _i + 1} of $total',
                   key: const ValueKey('thread_pos'),
                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
               Text(t?.title ?? widget.title,

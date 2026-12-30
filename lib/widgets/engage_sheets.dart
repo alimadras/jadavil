@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/data/point_rules.dart';
 import 'package:jadavil/models/event.dart';
+import 'package:jadavil/services/chronology_service.dart';
 import 'package:jadavil/services/lookup_service.dart';
 import 'package:jadavil/services/search_service.dart';
 import 'package:jadavil/theme.dart';
@@ -710,15 +713,24 @@ String describeCorrection(String? field, Map<String, dynamic> value) {
   }
 }
 
-/// "Part of the same story": search for another event and link this one to
-/// it. Returns the `link` item fields ({target_id, note?}), or null.
-Future<Map<String, Object?>?> showLinkSheet(BuildContext context, {required HistEvent event}) {
-  return _sheet(context, _LinkForm(event: event));
+/// "Part of the same story": link this event to others. Find them by
+/// words, among the events of the day (or year) before, the same one or the
+/// one after, or by stepping on through the same book. Pick as many as you
+/// like across the tabs; the sheet returns `{targets: [ids], note?}`.
+/// [linked] are the events already linked from this one (shown ticked, not
+/// sent again); at most [room] more can be picked.
+Future<Map<String, Object?>?> showLinkSheet(BuildContext context,
+    {required HistEvent event, Set<int> linked = const {}, int room = kLinksPerEventMax}) {
+  return _sheet(context, _LinkForm(event: event, linked: linked, room: room));
 }
 
+enum _LinkSource { search, before, same, after, book }
+
 class _LinkForm extends StatefulWidget {
-  const _LinkForm({required this.event});
+  const _LinkForm({required this.event, required this.linked, required this.room});
   final HistEvent event;
+  final Set<int> linked;
+  final int room;
 
   @override
   State<_LinkForm> createState() => _LinkFormState();
@@ -727,29 +739,138 @@ class _LinkForm extends StatefulWidget {
 class _LinkFormState extends State<_LinkForm> {
   final _q = TextEditingController();
   final _note = TextEditingController();
+  _LinkSource _tab = _LinkSource.search;
   SearchResults? _results;
-  HistEvent? _picked;
+
+  /// Picked events by id (title and year, for the list of picks).
+  final _picked = <int, String>{};
+
+  // Day before / same / after, loaded once each.
+  final _nearby = <_LinkSource, List<ThreadItem>>{};
+  final _nearbyFailed = <_LinkSource>{};
+
+  // The books this event comes from, and the part of the chosen one shown.
+  List<ThreadSummary>? _books;
+  bool _booksFailed = false;
+  ThreadSummary? _book;
+  FullThread? _bookThread;
+  int _from = 0, _to = 0; // the shown slice of _bookThread.events
+  static const _bookPage = 20;
+
+  bool get _byDay => widget.event.date.precision == DatePrecision.day;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadBooks());
+  }
+
+  Future<void> _loadBooks() async {
+    try {
+      final t = await ChronologyService.instance.threadsOf(widget.event.id, perSide: 0);
+      if (!mounted) return;
+      setState(() => _books = [for (final x in t) if (x.kind == ThreadKind.source) x]);
+    } catch (_) {
+      if (mounted) setState(() => _booksFailed = true);
+    }
+  }
 
   Future<void> _search() async {
     final t = _q.text.trim();
     if (t.isEmpty) return;
     final r = SearchResults(SearchQuery(text: t, fatimidOnly: widget.event.section == 'fatimid'));
-    setState(() {
-      _results = r;
-      _picked = null;
-    });
+    setState(() => _results = r);
     await r.start();
     if (mounted) setState(() {});
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Future<void> _loadNearby(_LinkSource s) async {
+    if (_nearby.containsKey(s)) return;
+    _nearbyFailed.remove(s);
+    final step = switch (s) { _LinkSource.before => -1, _LinkSource.after => 1, _ => 0 };
+    try {
+      final n = await ChronologyService.instance.nearby(widget.event.id, step);
+      if (mounted) setState(() => _nearby[s] = n.events);
+    } catch (_) {
+      if (mounted) setState(() => _nearbyFailed.add(s));
+    }
+  }
+
+  Future<void> _openBook(ThreadSummary b) async {
+    setState(() {
+      _book = b;
+      _bookThread = null;
+    });
+    try {
+      final t = await ChronologyService.instance.thread(ThreadKind.source, b.id, around: widget.event.id);
+      if (!mounted || _book?.id != b.id) return;
+      final at = t.events.indexWhere((e) => e.id == widget.event.id);
+      final here = at < 0 ? 0 : at;
+      setState(() {
+        _bookThread = t;
+        // Start on this event and what comes next in the book.
+        _from = here;
+        _to = (here + 1 + _bookPage).clamp(0, t.events.length);
+      });
+    } catch (_) {
+      if (mounted) setState(() => _booksFailed = true);
+    }
+  }
+
+  void _select(_LinkSource s) {
+    setState(() => _tab = s);
+    if (s == _LinkSource.before || s == _LinkSource.same || s == _LinkSource.after) unawaited(_loadNearby(s));
+    if (s == _LinkSource.book && _book == null && (_books?.length ?? 0) == 1) unawaited(_openBook(_books!.first));
+  }
+
+  String _label(_LinkSource s) => switch (s) {
+        _LinkSource.search => 'Search',
+        _LinkSource.before => _byDay ? 'Day before' : 'Year before',
+        _LinkSource.same => _byDay ? 'Same day' : 'Same year',
+        _LinkSource.after => _byDay ? 'Day after' : 'Year after',
+        _LinkSource.book => 'Same book',
+      };
+
+  bool get _full => _picked.length >= widget.room;
+
+  void _toggle(int id, String label) {
+    setState(() {
+      if (_picked.remove(id) == null && !_full) _picked[id] = label;
+    });
+  }
+
+  Widget _row(int id, String title, String meta) {
+    final here = id == widget.event.id;
+    final done = widget.linked.contains(id);
+    final on = done || _picked.containsKey(id);
+    return CheckboxListTile(
+      key: ValueKey('link_pick_$id'),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      controlAffinity: ListTileControlAffinity.leading,
+      value: here ? null : on,
+      tristate: here,
+      activeColor: AppColors.accent,
+      onChanged: here || done || (!on && _full) ? null : (_) => _toggle(id, title),
+      title: Text(title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: here ? const TextStyle(fontWeight: FontWeight.w700) : null),
+      subtitle: Text([if (here) 'This event', if (done) 'linked already', if (meta.isNotEmpty) meta].join(' · ')),
+    );
+  }
+
+  Widget _muted(String t) => Padding(
+        padding: const EdgeInsets.all(8),
+        child: Text(t, style: const TextStyle(color: AppColors.onSurfaceMuted)),
+      );
+
+  Widget _itemRow(ThreadItem e) => _row(e.id, e.title, e.yearLabel);
+
+  List<Widget> _searchTab() {
     final r = _results;
     final found = r == null ? const <HistEvent>[] : [for (final e in r.events) if (e.id != widget.event.id) e];
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const _SheetTitle('Part of the same story',
-          'Link an event that belongs to this one\'s story (what led to it, what came of it). '
-              'Linked events show in each other\'s chronology once enough readers agree.'),
+    return [
       Row(children: [
         Expanded(
           child: TextField(
@@ -763,44 +884,136 @@ class _LinkFormState extends State<_LinkForm> {
         IconButton(key: const ValueKey('link_search'), onPressed: _search, icon: const Icon(Icons.search)),
       ]),
       if (r != null && r.loading) const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator())),
-      if (r != null && r.error != null)
-        const Padding(
-          padding: EdgeInsets.all(8),
-          child: Text('Search needs a connection.', style: TextStyle(color: AppColors.onSurfaceMuted)),
+      if (r != null && r.error != null) _muted('Search needs a connection.'),
+      if (r != null && !r.loading && r.error == null && found.isEmpty) _muted('No event matches.'),
+      for (final e in found.take(30))
+        _row(e.id, e.title, [e.date.yearLabel, e.place?.label].whereType<String>().join(' · ')),
+    ];
+  }
+
+  List<Widget> _nearbyTab(_LinkSource s) {
+    final list = _nearby[s];
+    if (_nearbyFailed.contains(s)) return [_muted('This needs a connection.')];
+    if (list == null) return const [Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))];
+    if (list.isEmpty) return [_muted('No other events then.')];
+    return [for (final e in list) _itemRow(e)];
+  }
+
+  List<Widget> _bookTab() {
+    final books = _books;
+    if (_booksFailed) return [_muted('This needs a connection.')];
+    if (books == null) return const [Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))];
+    if (books.isEmpty) return [_muted('No other event comes from the same book as this one.')];
+    final t = _bookThread;
+    return [
+      if (books.length > 1)
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          for (final b in books)
+            ChoiceChip(
+              key: ValueKey('link_book_${b.id}'),
+              label: Text(b.title, overflow: TextOverflow.ellipsis),
+              selected: _book?.id == b.id,
+              onSelected: (_) => _openBook(b),
+            ),
+        ]),
+      if (_book != null && t == null)
+        const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator())),
+      if (t != null) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('${t.title} · ${t.total} events',
+              style: const TextStyle(fontSize: 12, color: AppColors.onSurfaceMuted)),
         ),
-      if (r != null && !r.loading && r.error == null && found.isEmpty)
-        const Padding(
-          padding: EdgeInsets.all(8),
-          child: Text('No event matches.', style: TextStyle(color: AppColors.onSurfaceMuted)),
-        ),
-      for (final e in found.take(20))
-        ListTile(
-          key: ValueKey('link_pick_${e.id}'),
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          selected: _picked?.id == e.id,
-          leading: Icon(_picked?.id == e.id ? Icons.check_circle : Icons.circle_outlined,
-              color: _picked?.id == e.id ? AppColors.accent : AppColors.onSurfaceMuted),
-          onTap: () => setState(() => _picked = e),
-          title: Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-          subtitle: Text([e.date.yearLabel, e.place?.label].whereType<String>().join(' · ')),
-        ),
-      if (_picked != null)
+        if (_from > 0)
+          TextButton.icon(
+            key: const ValueKey('link_book_earlier'),
+            onPressed: () => setState(() => _from = (_from - _bookPage).clamp(0, _from)),
+            icon: const Icon(Icons.expand_less),
+            label: const Text('Earlier in the book'),
+          ),
+        for (final e in t.events.sublist(_from, _to)) _itemRow(e),
+        if (_to < t.events.length)
+          TextButton.icon(
+            key: const ValueKey('link_book_later'),
+            onPressed: () => setState(() => _to = (_to + _bookPage).clamp(0, t.events.length)),
+            icon: const Icon(Icons.expand_more),
+            label: const Text('Next in the book'),
+          ),
+        if (_to < t.events.length)
+          TextButton(
+            key: const ValueKey('link_book_take_next'),
+            onPressed: _full
+                ? null
+                : () => setState(() {
+                      // Tick every event shown after this one that isn't yet.
+                      final here = t.events.indexWhere((e) => e.id == widget.event.id);
+                      for (final e in t.events.sublist((here + 1).clamp(_from, _to), _to)) {
+                        if (_full) break;
+                        if (!widget.linked.contains(e.id)) _picked.putIfAbsent(e.id, () => e.title);
+                      }
+                    }),
+            child: const Text('Pick all shown after this one'),
+          ),
+      ],
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const _SheetTitle('Part of the same story',
+          'Link events that belong to this one\'s story (what led to it, what came of it). '
+              'Linked events show in each other\'s chronology once enough readers agree.'),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          for (final s in _LinkSource.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                key: ValueKey('link_tab_${s.name}'),
+                label: Text(_label(s)),
+                selected: _tab == s,
+                onSelected: (_) => _select(s),
+              ),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 6),
+      ...switch (_tab) {
+        _LinkSource.search => _searchTab(),
+        _LinkSource.book => _bookTab(),
+        final s => _nearbyTab(s),
+      },
+      if (_picked.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(_full ? '${_picked.length} picked (the most for this event)' : '${_picked.length} picked',
+            key: const ValueKey('link_count'), style: const TextStyle(fontWeight: FontWeight.w600)),
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          for (final e in _picked.entries)
+            InputChip(
+              key: ValueKey('link_picked_${e.key}'),
+              label: Text(e.value, overflow: TextOverflow.ellipsis),
+              deleteIcon: Icon(Icons.close, key: ValueKey('link_unpick_${e.key}'), size: 16),
+              onDeleted: () => setState(() => _picked.remove(e.key)),
+            ),
+        ]),
         TextField(
           controller: _note,
           maxLength: 500,
           decoration: const InputDecoration(labelText: 'How are they linked? (optional)'),
         ),
+      ],
       const SizedBox(height: 8),
       FilledButton(
         key: const ValueKey('link_save'),
-        onPressed: _picked == null
+        onPressed: _picked.isEmpty
             ? null
             : () => Navigator.pop(context, {
-                  'target_id': _picked!.id,
+                  'targets': _picked.keys.toList(),
                   if (_trimOrNull(_note.text) != null) 'note': _note.text.trim(),
                 }),
-        child: const Text('Link events'),
+        child: Text(_picked.length > 1 ? 'Link ${_picked.length} events' : 'Link events'),
       ),
     ]);
   }

@@ -583,6 +583,32 @@ CREATE TABLE IF NOT EXISTS jdv_grants (
   KEY idx_user (user_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 14: source threads.
+--
+-- Events from the same book (sources of kind 'book': the Horizons jadwal's
+-- Uyun al-Akhbar, a Risalah Ramadaniyya, ...) or the same parsed document
+-- (kind 'document') form a chronology thread, like a shared topic. Built
+-- from jdv_sources on promote and by rebuildTopics. Wikipedia rows have
+-- neither kind, so this is mostly the Fatimid section's chronology.
+
+CREATE TABLE IF NOT EXISTS jdv_source_threads (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  source_key  CHAR(40)     NOT NULL,          -- sha1 of kind + normalised work / title
+  title       VARCHAR(500) NOT NULL,          -- the work's name as shown (English when known)
+  original    VARCHAR(500) NULL,              -- the title as written (Arabic), when different
+  author      VARCHAR(500) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_source_key (source_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS jdv_event_source_threads (
+  event_id    BIGINT UNSIGNED NOT NULL,
+  thread_id   BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (event_id, thread_id),
+  KEY idx_thread (thread_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;

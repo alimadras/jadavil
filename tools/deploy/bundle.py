@@ -37,9 +37,12 @@ DEPLOY_TXT = """Jadavil server deploy ({sha})
    If that file ends with a closing PHP tag, paste the block ABOVE the tag
    (after it, the lines are plain text, not code). It must also not come
    after a `return` line.
-4. Check: curl -s -X POST https://msbhorizons.com/horizons/jadavil_api.php \\
-     -H "X-Api-Key: $JADAVIL_API_KEY" -H "X-Auth-Token: $JADAVIL_ADMIN_TOKEN" \\
-     -d '{{"op":"adminCheck"}}'
+4. Check. From the folder holding keys.env (made by --new-keys), load the keys:
+     set -a; . ./keys.env; set +a
+   then:
+     curl -s -X POST https://msbhorizons.com/horizons/jadavil_api.php \\
+       -H "X-Api-Key: $JADAVIL_API_KEY" -H "X-Auth-Token: $JADAVIL_ADMIN_TOKEN" \\
+       -d '{{"op":"adminCheck"}}'
    expect {{"ok":true,"by":"seed-token","tables":{{...all true...}}}}
    "unauthorized" means no token arrived; "forbidden" means a wrong token;
    "server_config" means the Jadavil block is not active in db_config.php.
@@ -47,6 +50,25 @@ DEPLOY_TXT = """Jadavil server deploy ({sha})
 5. Fatimid section (once): append db_config.access.php (made with
    --access-key) the same way. Keep a private copy of that key: without it
    the stored ITS IDs cannot be read. Never change it once requests exist.
+6. Chronology (after migrations 13 and 14, and safe to repeat): build the
+   shared-topic and same-book threads for the events already published
+   (the Fatimid section's chronology comes from the books). With the keys
+   loaded as in step 4, this runs rebuildTopics in batches of 2000 until
+   it reports no more:
+     after=0
+     while :; do
+       r=$(curl -s -X POST https://msbhorizons.com/horizons/jadavil_api.php \\
+         -H "X-Api-Key: $JADAVIL_API_KEY" -H "X-Auth-Token: $JADAVIL_ADMIN_TOKEN" \\
+         -d "{{\\"op\\":\\"rebuildTopics\\",\\"limit\\":2000,\\"after_id\\":$after}}")
+       echo "$r"
+       more=$(printf '%s' "$r" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("more"))')
+       after=$(printf '%s' "$r" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("after_id") or 0)')
+       [ "$more" = True ] || break
+     done
+   Each answer is {{"ok":true,"events":N,"topics":N,"after_id":N,"more":...}};
+   the loop stops at "more":false (or on an error, which it prints).
+   Newly published events get their topics on promote; this is only for
+   the backlog.
 """
 
 

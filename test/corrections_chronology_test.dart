@@ -58,6 +58,7 @@ void main() {
   late Map<String, Object?> contributions;
   Map<String, dynamic>? served; // the `event` op answers this instead, when set
   var extraCorrections = <Map<String, Object?>>[]; // more of 37's proposals
+  var bookThreads = <Map<String, Object?>>[]; // 37's source threads, when set
 
   http.Response ok(Map<String, Object?> b) => http.Response(jsonEncode({'ok': true, ...b}), 200,
       headers: {'content-type': 'application/json; charset=utf-8'});
@@ -72,6 +73,7 @@ void main() {
     contributions = {'items': [], 'more': false, 'totals': {}, 'grants': [], 'grants_total': 0};
     served = null;
     extraCorrections = [];
+    bookThreads = [];
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
       final body = (jsonDecode(req.body) as Map).cast<String, dynamic>();
@@ -119,8 +121,23 @@ void main() {
             'threads': [
               {'kind': 'topic', 'id': 77, 'title': 'American Revolutionary War', 'subtitle': 'war of independence',
                'total': 3, 'position': 1, 'offset': 0, 'events': thread},
+              ...bookThreads,
             ],
           });
+        case 'nearby':
+          return ok({
+            'unit': 'day',
+            'events': switch (body['step']) {
+              0 => [item(50, 'Also on 26 December 1776', 1776), item(51, 'Another that day', 1776)],
+              -1 => [item(49, 'On Christmas Day 1776', 1776)],
+              _ => <Object>[],
+            },
+          });
+        case 'thread' when body['kind'] == 'source':
+          return ok({'kind': 'source', 'id': body['id'], 'title': 'Uyun al-Akhbar', 'total': 4, 'offset': 0,
+                     'events': [item(37, 'Battle of Trenton (corrected)', 1776), item(52, 'Next in the book', 1777),
+                                item(53, 'After that', 1778), item(54, 'Later still', 1779)],
+                     'truncated': false});
         case 'thread':
           return ok({'kind': body['kind'], 'id': body['id'], 'title': 'American Revolutionary War', 'total': 3,
                      'events': thread, 'truncated': false});
@@ -434,6 +451,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.lastWhere((q) => q['op'] == 'withdraw'), {'op': 'withdraw', 'engagement_id': 70});
     expect(find.text('Withdrawn'), findsOneWidget);
+  });
+
+  testWidgets('same story: pick several from the same day and the same book', (tester) async {
+    await tall(tester);
+    await signIn();
+    bookThreads = [
+      {'kind': 'source', 'id': 5, 'title': 'Uyun al-Akhbar', 'total': 4, 'position': 0, 'offset': 0,
+       'events': [item(37, 'Battle of Trenton (corrected)', 1776)]},
+    ];
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: EventDetailPage(event: HistEvent.fromJson(base))));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.byKey(const ValueKey('link_story')));
+    await tester.tap(find.byKey(const ValueKey('link_story')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('link_tab_same')));
+    await tester.pumpAndSettle();
+    expect(find.text('Same day'), findsOneWidget, reason: 'a day-precise event looks at days');
+    await tester.tap(find.byKey(const ValueKey('link_pick_50')));
+    await tester.tap(find.byKey(const ValueKey('link_pick_51')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('link_tab_book')));
+    await tester.pumpAndSettle();
+    expect(requests.lastWhere((q) => q['op'] == 'thread'), containsPair('around', 37));
+    expect(find.text('This event'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('link_pick_52')));
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const ValueKey('link_unpick_51')));
+    await tester.tap(find.byKey(const ValueKey('link_unpick_51')));
+    await tester.pump();
+    expect(find.text('2 picked'), findsOneWidget, reason: 'picks are kept across tabs, and can be taken off');
+    await tester.ensureVisible(find.byKey(const ValueKey('link_save')));
+    await tester.tap(find.byKey(const ValueKey('link_save')));
+    await tester.pumpAndSettle();
+    final sent = [
+      for (final q in requests.where((q) => q['op'] == 'engage'))
+        for (final it in q['items'] as List)
+          if ((it as Map)['kind'] == 'link') it['target_id'],
+    ];
+    expect(sent.toSet(), {50, 52});
+    expect(find.textContaining('2 story links saved'), findsOneWidget);
   });
 
   testWidgets('people readers added say so', (tester) async {

@@ -218,7 +218,8 @@ try {
                   'jdv_leaderboard_cache', 'jdv_event_rules', 'jdv_votes', 'jdv_flags', 'jdv_admin_log',
                   'jdv_submissions', 'jdv_support', 'jdv_access_requests', 'jdv_play_purchases',
                   'jdv_support_refunds', 'jdv_guests', 'jdv_event_corrections', 'jdv_decisions',
-                  'jdv_topics', 'jdv_event_topics', 'jdv_event_links', 'jdv_grants'] as $t) {
+                  'jdv_topics', 'jdv_event_topics', 'jdv_event_links', 'jdv_grants',
+                  'jdv_source_threads', 'jdv_event_source_threads'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
@@ -482,13 +483,19 @@ try {
 
     case 'chronology':
         ok(jdv_chronology(current_user_row(), in_int($body, 'event_id', 1, PHP_INT_MAX),
-                          in_int($body, 'per_side', 0, 10, 3)));
+                          in_int($body, 'per_side', 0, 10, 3), ($body['with_sources'] ?? false) === true));
 
     case 'thread': {
         $kind = $body['kind'] ?? null;
-        if (!in_array($kind, ['topic', 'person', 'readers'], true)) fail(400, 'field:kind');
-        ok(jdv_thread_full(current_user_row(), $kind, in_int($body, 'id', 1, PHP_INT_MAX)));
+        if (!in_array($kind, ['topic', 'person', 'readers', 'source'], true)) fail(400, 'field:kind');
+        ok(jdv_thread_full(current_user_row(), $kind, in_int($body, 'id', 1, PHP_INT_MAX),
+                           in_int($body, 'around', 0, PHP_INT_MAX, 0)));
     }
+
+    case 'nearby':
+        ok(jdv_nearby(current_user_row(), in_int($body, 'event_id', 1, PHP_INT_MAX),
+                      in_int($body, 'step', -1, 1, 0), in_int($body, 'limit', 1, NEARBY_LIMIT_MAX, 50)));
+
 
     case 'rebuildTopics': {
         require_admin();

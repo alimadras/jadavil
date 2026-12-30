@@ -77,6 +77,7 @@ class _ThreadCard extends StatelessWidget {
         ThreadKind.readers => Icons.link,
         ThreadKind.person => Icons.person_outline,
         ThreadKind.topic => Icons.auto_stories_outlined,
+        ThreadKind.source => Icons.menu_book_outlined,
       };
 
   @override
