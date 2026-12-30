@@ -76,8 +76,15 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(self.rows["horizons:7"]["place"]["name"], "Damascus", "بدمشق: attached ب")
         self.assertEqual(self.rows["horizons:5"]["place"]["name"], "Baghdad")
         self.assertEqual(self.rows["horizons:16"]["place"]["country"], "India")
-        self.assertIsNone(self.rows["horizons:13"]["place"])
-        self.assertTrue(self.rows["horizons:13"]["needs_location"])
+        p = self.rows["horizons:13"]["place"]
+        self.assertEqual((p["name"], p["country"], p["precision"], p["method"]),
+                         ("Ifriqiya", "Tunisia", "region", "era"), "no place named: the Dawat's region in 300 AH")
+        self.assertFalse(any(r["needs_location"] for r in self.rows.values()))
+        self.assertEqual(I.general_place("دخل الداعي اليمن", 268)["name"], "Yemen", "a region in the text wins")
+        self.assertEqual(I.general_place("ارسل الداعي الى بلد كتامة في المغرب", 279)["name"], "Maghrib")
+        self.assertEqual(I.general_place("خبر عن هند بنت عتبة", 5)["name"], "Hijaz", "هند is a name")
+        self.assertEqual([I.general_place("x", y)["name"] for y in (-20, 100, 200, 300, 400, 600, 1100)],
+                         ["Hijaz", "Hijaz", "Bilad al-Sham", "Ifriqiya", "Egypt", "Yemen", "India"])
         f = I.PlaceFinder(I.build_places(self.tables["jplaces"]))
         self.assertEqual(f.find("شرف سيدنا بدر الدين برتبة الحدية"), [], "بدر الدين is a name, not Badr")
         self.assertEqual([p.name for p in f.find("خرج الى بدر")], ["Badr"])

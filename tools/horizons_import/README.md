@@ -33,7 +33,9 @@ content is gated.
 - **Place**: the row's place (countries corrected in `PLACE_FIX`: the export
   says India for Karbala, London, Nairobi...), else an Arabic place name of
   the export found in the text (method `text`, with attached letters: بدمشق،
-  الى بغداد), else `needs_location`. Short names that are ordinary words
+  الى بغداد), else a general place: a region the text names (مصر، اليمن، المغرب…), else the
+  Dawat's region in that year (`ERAS`: Hijaz to 148 AH, Bilad al-Sham to 296,
+  Ifriqiya to 361, Egypt to 526, Yemen to 974, then India; method `era`). Short names that are ordinary words
   (بدر، احد، منى...) count only after a preposition; "بدر الدين" is a name.
 - **Dates** are Hijri as written: no day = month precision, no month = year
   precision (on the timeline, not on a day's cards); `-53` = 53 BH. Impossible

@@ -171,7 +171,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 ### Horizons jadwal import (`tools/horizons_import/`, see its README)
 - `import_horizons.py` reads the Horizons phpMyAdmin export (data only, nothing executed) into seed candidates, origin **`horizons`**, section `fatimid`, for the seed queue (filter *Horizons jadwal*).
 - **Only book-sourced Arabic entries**: English entries, eye-witness accounts and reports with no book are left out (the editors' decision). Sources are the bracketed codes in the text (ع م ف ق, رNN = Risalah Ramadaniyya 13NN by name, `RISALAH`), else a `jsource` the export marks `iskitaab`.
-- Places: the row's (countries fixed in `PLACE_FIX`), else an Arabic place name of the export in the text, else `needs_location`. Hijri dates as written; `date_error` for impossible ones. Same report a year or less apart = one event, other dates in `details`.
+- Places: the row's (countries fixed in `PLACE_FIX`), else an Arabic place name of the export in the text, else a general place: a region the text names (`REGION_WORDS`), else the Dawat's region in that year (`ERAS`: Hijaz ≤148, Bilad al-Sham ≤296, Ifriqiya ≤361, Egypt ≤526, Yemen ≤974, India; method `era`). Hijri dates as written; `date_error` for impossible ones. Same report a year or less apart = one event, other dates in `details`.
 - **Never commit the export or its output** (the repo is public, the content gated). The export's member-number column is never read.
 
 ### Server (`tools/jadavil_api.php`, `tools/admin/_jadavil_*.php`, `tools/jadavil_migrations.sql`)
