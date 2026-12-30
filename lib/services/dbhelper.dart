@@ -231,8 +231,22 @@ class DBHelper {
           whereArgs: args,
           orderBy: 'selected DESC, relevance DESC, id');
     }
+    return decodeRows(rows);
+  }
+
+  /// A day can be hundreds of payloads: decoded on a background isolate in
+  /// release builds, so swiping and the drawer keep their frames.
+  static Future<List<HistEvent>> decodeRows(List<Map<String, Object?>> rows) async {
+    if ((kReleaseMode || kProfileMode) && !kIsWeb && rows.length > 60) {
+      final payloads = [for (final r in rows) r['payload'] as String];
+      return compute(_decodePayloads, payloads);
+    }
     return [for (final r in rows) _decode(r)];
   }
+
+  static List<HistEvent> _decodePayloads(List<String> payloads) => [
+        for (final p in payloads) HistEvent.fromJson((jsonDecode(p) as Map).cast<String, dynamic>()),
+      ];
 
   /// Cached dated events between two JDNs, most relevant first (the
   /// timeline's offline fallback).
@@ -333,12 +347,31 @@ class DBHelper {
   /// Whether a server event belongs to a day the user has cached, so
   /// `refresh` can skip events for days never opened.
   Future<bool> isDayCached(Map<String, dynamic> json) async {
-    final r = _row(json);
-    if (await dayFetchedAt(DayBasis.western, r['greg_m'] as int, r['greg_d'] as int) != null) {
-      return true;
+    final days = await fetchedDayKeys();
+    return dayKeysOf(json).any(days.contains);
+  }
+
+  /// Every fetched day as `basis-month-day`, in one read.
+  Future<Set<String>> fetchedDayKeys() async {
+    final db = await _open();
+    if (db == null) return _memFetches.keys.toSet();
+    final rows = await db.query('day_fetches', columns: ['basis', 'month', 'day']);
+    return {for (final r in rows) '${r['basis']}-${r['month']}-${r['day']}'};
+  }
+
+  /// The days (`basis-month-day`) a server event shows on, read straight
+  /// from its date (no row building, no JSON encoding).
+  static List<String> dayKeysOf(Map<String, dynamic> json) {
+    final date = json['date'];
+    if (date is! Map) return const [];
+    final out = <String>[];
+    final m = date['month'], d = date['day'];
+    if (m is num && d is num) out.add('${DayBasis.western.name}-${m.toInt()}-${d.toInt()}');
+    final h = date['hijri'];
+    if (h is Map && h['m'] is num && h['d'] is num) {
+      out.add('${DayBasis.hijri.name}-${(h['m'] as num).toInt()}-${(h['d'] as num).toInt()}');
     }
-    final hm = r['hijri_m'] as int?, hd = r['hijri_d'] as int?;
-    return hm != null && hd != null && await dayFetchedAt(DayBasis.hijri, hm, hd) != null;
+    return out;
   }
 
   /// Test hook: use (and empty) the in-memory store. Widget tests must call

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
@@ -83,7 +85,7 @@ class _TodayState extends State<Today> {
     HomePlaceService.instance.choice.addListener(_rebuildProfile);
     _load();
     _loadLatest();
-    _rebuildProfile();
+    _rebuildProfileNow();
   }
 
   Future<void> _loadLatest() async {
@@ -96,8 +98,16 @@ class _TodayState extends State<Today> {
     }
   }
 
-  /// Re-learn the reader's taste from every mark on this phone.
-  Future<void> _rebuildProfile() async {
+  /// Re-learn the reader's taste from every mark on this phone (gathered:
+  /// marking several cards quickly re-learns once).
+  Timer? _profileTimer;
+
+  void _rebuildProfile() {
+    _profileTimer?.cancel();
+    _profileTimer = Timer(const Duration(milliseconds: 400), _rebuildProfileNow);
+  }
+
+  Future<void> _rebuildProfileNow() async {
     final marks = await DBHelper.instance.relevanceMarks();
     final events = await DBHelper.instance.eventsByIds(marks.keys);
     final home = HomePlaceService.instance.place;
@@ -114,6 +124,8 @@ class _TodayState extends State<Today> {
     _calendar.removeListener(_load);
     _basis.removeListener(_load);
     DBHelper.instance.changes.removeListener(_requery);
+    _requeryTimer?.cancel();
+    _profileTimer?.cancel();
     HomePlaceService.instance.choice.removeListener(_rebuildProfile);
     _deck.dispose();
     super.dispose();
@@ -156,24 +168,56 @@ class _TodayState extends State<Today> {
     _jumpToFirstUnmarked();
   }
 
+  /// The reader's relevance marks on these events: one query for all of
+  /// them (a day can be hundreds of cards).
   Future<Map<int, int>> _readMarks(List<HistEvent> events) async {
-    final out = <int, int>{};
-    for (final e in events) {
-      final m = (await DBHelper.instance.mine(e.id))['${e.id}:relevance:'];
-      final s = (m?['score'] as num?)?.toInt();
-      if (s != null) out[e.id] = s;
-    }
-    return out;
+    final all = await DBHelper.instance.relevanceMarks();
+    return {
+      for (final e in events)
+        if (all[e.id] != null) e.id: all[e.id]!,
+    };
   }
 
   /// The cards in view. The deck runs through time (observances first, then
   /// oldest to newest) so the year scrubber under it can jump straight to a
   /// year; the list keeps the server's order (selected, then relevance).
   List<HistEvent> get _shown {
-    final l = _all;
-    if (_listView) return l;
-    // The deck holds the whole day (after the filters): every card can be marked.
-    return [...l]..sort(compareChronological);
+    final key = (_events, _filter, _fatimidFilter, _listView);
+    if (_shownKey != key) {
+      final l = _all;
+      // The deck holds the whole day (after the filters): every card can be marked.
+      _shownCache = _listView ? l : ([...l]..sort(compareChronological));
+      _shownKey = key;
+    }
+    return _shownCache;
+  }
+
+  // _shown and the personal ranking are worked out once per change of their
+  // inputs, not on every frame of a swipe (a day can be hundreds of cards).
+  Object? _shownKey;
+  List<HistEvent> _shownCache = const [];
+  Object? _topKey;
+  List<HistEvent> _topCache = const [];
+
+  /// The tiles under the card [except]: the ranking is computed once (one
+  /// more than needed), then the card in view is left out.
+  List<HistEvent> _topFor(List<HistEvent> shown, int except) {
+    final key = (shown, _profile, _marks);
+    if (_topKey != key) {
+      _topCache = personalTop(shown, _profile, marks: _marks, count: topCount + 1);
+      _topKey = key;
+    }
+    final out = <HistEvent>[];
+    var general = 0;
+    for (final e in _topCache) {
+      if (e.id == except) continue;
+      if (e.section != 'fatimid') {
+        if (general == topCount) break;
+        general++;
+      }
+      out.add(e);
+    }
+    return out;
   }
 
   bool get _fatimidFilter =>
@@ -207,9 +251,17 @@ class _TodayState extends State<Today> {
         break;
       }
     }
-    final target = next < 0 ? shown.length : next;
-    if (_deck.hasClients) {
-      _deck.animateToPage(target, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    _goTo(next < 0 ? shown.length : next);
+  }
+
+  /// To card [i]: a short slide to a neighbour, a cut further away (an
+  /// animation would build every card in between, and a day is hundreds).
+  void _goTo(int i) {
+    if (!_deck.hasClients) return;
+    if ((i - _page).abs() <= 2) {
+      _deck.animateToPage(i, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    } else {
+      _deck.jumpToPage(i);
     }
   }
 
@@ -274,8 +326,36 @@ class _TodayState extends State<Today> {
     }
   }
 
-  /// Cache changed underneath (sync): re-read without touching the network.
-  Future<void> _requery() async {
+  /// Cache changed underneath (sync, a mark and its queue): re-read without
+  /// touching the network. A mark writes several times in a row, so changes
+  /// are gathered for a moment and read once; one re-read runs at a time.
+  Timer? _requeryTimer;
+  bool _requerying = false;
+  bool _requeryAgain = false;
+
+  void _requery() {
+    _requeryTimer?.cancel();
+    _requeryTimer = Timer(const Duration(milliseconds: 250), _runRequery);
+  }
+
+  Future<void> _runRequery() async {
+    if (_requerying) {
+      _requeryAgain = true;
+      return;
+    }
+    _requerying = true;
+    try {
+      await _requeryNow();
+    } finally {
+      _requerying = false;
+    }
+    if (_requeryAgain && mounted) {
+      _requeryAgain = false;
+      _requery();
+    }
+  }
+
+  Future<void> _requeryNow() async {
     if (_loading) return;
     final gen = _generation;
     final (m, d) = _monthDay;
@@ -430,10 +510,25 @@ class _TodayState extends State<Today> {
           ),
         if (_error != null && _events.isNotEmpty) const _OfflineBanner(),
         Expanded(
-          child: RefreshIndicator(
-            onRefresh: () => _load(force: true),
-            child: _body(shown, marked),
-          ),
+          child: LayoutBuilder(builder: (context, box) {
+            final deck = RefreshIndicator(
+              onRefresh: () => _load(force: true),
+              child: _body(shown, marked),
+            );
+            if (_listView || shown.isEmpty) return deck;
+            // The tiles sit under the deck, outside the swiping card: a swipe
+            // moves only the card, and the tiles scroll on their own.
+            return Column(children: [
+              Expanded(child: deck),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * 0.45),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                  child: _strips(shown),
+                ),
+              ),
+            ]);
+          }),
         ),
         if (!_listView && shown.length > 1)
           Padding(
@@ -450,6 +545,36 @@ class _TodayState extends State<Today> {
           ),
       ],
     );
+  }
+
+  /// Most relevant + New in Jadavil for the card in view.
+  Widget _strips(List<HistEvent> shown) {
+    final current = _page >= 0 && _page < shown.length ? shown[_page] : null;
+    void open(HistEvent e) =>
+        Navigator.of(context).push(MaterialPageRoute(builder: (_) => EventDetailPage(event: e)));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      TopRelevantStrip(
+        events: _topFor(shown, current?.id ?? -1),
+        marked: _marks.keys.toSet(),
+        onTap: (t) {
+          final j = shown.indexWhere((x) => x.id == t.id);
+          if (j >= 0) _goTo(j);
+        },
+      ),
+      LatestStrip(
+        events: _latest,
+        marked: _marks.keys.toSet(),
+        onTap: (t) {
+          final j = shown.indexWhere((x) => x.id == t.id);
+          if (j >= 0) {
+            _goTo(j);
+          } else {
+            open(t);
+          }
+        },
+        onSeeAll: _openLatest,
+      ),
+    ]);
   }
 
   Widget _body(List<HistEvent> shown, int marked) {
@@ -490,7 +615,7 @@ class _TodayState extends State<Today> {
           return _DeckEnd(
             marked: marked,
             total: shown.length,
-            onRestart: () => _deck.animateToPage(0, duration: const Duration(milliseconds: 280), curve: Curves.easeOut),
+            onRestart: () => _goTo(0),
           );
         }
         final e = shown[i];
@@ -521,29 +646,6 @@ class _TodayState extends State<Today> {
                 ),
               ),
             ]),
-            TopRelevantStrip(
-              events: personalTop(shown, _profile, marks: _marks, except: e.id, count: topCount),
-              marked: _marks.keys.toSet(),
-              onTap: (t) {
-                final j = shown.indexWhere((x) => x.id == t.id);
-                if (j >= 0 && _deck.hasClients) {
-                  _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-                }
-              },
-            ),
-            LatestStrip(
-              events: _latest,
-              marked: _marks.keys.toSet(),
-              onTap: (t) {
-                final j = shown.indexWhere((x) => x.id == t.id);
-                if (j >= 0 && _deck.hasClients) {
-                  _deck.animateToPage(j, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-                } else {
-                  open(t);
-                }
-              },
-              onSeeAll: _openLatest,
-            ),
           ]),
         );
       },
