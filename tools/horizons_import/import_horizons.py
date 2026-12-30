@@ -48,7 +48,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
-for p in (str(TOOLS), str(TOOLS / "wiki_seed")):
+for p in (str(TOOLS), str(TOOLS / "wiki_seed"), str(TOOLS / "parser")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -58,6 +58,7 @@ import location  # noqa: E402
 ORIGIN = "horizons"
 NO_PLACE = 266
 YEAR_MAX = 1450
+OPINION_YEAR_MAX = 974  # "وقيل" merges only in the old chronicles
 TITLE_MAX = 160
 
 # ---- the .sql dump --------------------------------------------------------------
@@ -214,6 +215,54 @@ RISALAH = {
 
 # The export's source table, for entries whose text names no code.
 SOURCE_CODES = {2: "ع", 3: "م", 4: "ق", 6: "ف", 7: "ر1440"}
+
+# The Dai al-Mutlaq on a Hijri date: (until y, m, d inclusive, name). Each
+# hands over on the day his predecessor passed away.
+DUAT = [
+    ((1333, 3, 10), "Syedna Abdullah Badruddin RA"),
+    ((1385, 7, 19), "Syedna Taher Saifuddin RA"),
+    ((1435, 3, 16), "Syedna Mohammed Burhanuddin RA"),
+    ((99999, 12, 30), "Syedna Mufaddal Saifuddin TUS"),
+]
+
+
+def dai_on(year: int, month: int = 0, day: int = 0) -> str:
+    """The Dai on that date; a date with no month counts as the year's end."""
+    key = (year, month or 13, day or 31)
+    for until, name in DUAT:
+        if key <= until:
+            return name
+    return DUAT[-1][1]
+
+
+# Sources an editor typed in full in the sheet's codes column.
+FULL_NAMES = {"عيون الاخبار": "ع", "منتزع الاخبار": "م", "افتتاح الدعوة": "ف", "كتاب المناقب والمثالب": "ق",
+              "دفينة مفاخر آل النبي الطهر 1440": "ر1440", "دفينة مفاخر ال النبي الطهر 1440": "ر1440"}
+YEARLY = {"طرس": "Tirs", "الاقتباسات النورانية": "Al-Iqtibasat al-Nuraniyya"}
+
+
+def source_of(token: str, year: int = 0, month: int = 0, day: int = 0) -> dict | None:
+    """A code (ع, ر77...), a full book name, or a yearly title ("طرس 1333")."""
+    t = " ".join(token.replace("\u00a0", " ").split())
+    t = FULL_NAMES.get(t, t)
+    m = re.fullmatch(r"(" + "|".join(YEARLY) + r")\s*(\d{4})", t)
+    if m:
+        y = int(m.group(2))
+        when = (y, month, day) if y == year else (y, 0, 0)
+        return {"kind": "book", "title": f"{m.group(1)} {y}", "work": f"{YEARLY[m.group(1)]} {y} AH",
+                "author": dai_on(*when)}
+    return source_for(t.replace(" ", ""))
+
+
+def cell_codes(cell: str) -> list[str]:
+    """The sheet's codes column: tokens split on commas (Arabic or Latin)."""
+    out = []
+    for tok in re.split(r"\s*[،,]\s*", (cell or "").strip()):
+        tok = " ".join(tok.replace("\u00a0", " ").split())
+        if tok and tok not in out:
+            out.append(tok)
+    return out
+
 
 _CODE = r"(?:[عمفق]|ر\s?\d{2,4})"
 _SEP = r"[\s,،\u00a0]*"
@@ -506,6 +555,7 @@ class Entry:
     source_id: int
     lang: str
     codes: list[str] = field(default_factory=list)
+    english: str | None = None  # the English original of a translated entry
 
 
 def entries(tables: dict[str, list[dict]]) -> list[Entry]:
@@ -535,22 +585,110 @@ def entries(tables: dict[str, list[dict]]) -> list[Entry]:
     return kept
 
 
+@dataclass
+class SheetRow:
+    day: int
+    month: int
+    year: int
+    text: str
+    codes: list[str]
+
+
+def _num(v) -> int:
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return 0
+    return int(float(v))
+
+
+def read_sheet(path: Path) -> dict[int, SheetRow]:
+    """The review sheet (`horizons_all_rows.csv`, perhaps saved as .xlsx) as
+    an editor corrected it: id, hijri day, month, year, text, codes in text."""
+    import readers  # tools/parser
+    tables = readers.read_xlsx(path) if path.suffix.lower() == ".xlsx" else readers.read_csv(path)
+    t = tables[0]
+    col = {h: i for i, h in enumerate(t.headers)}
+    need = ["id", "hijri day", "month", "year", "text", "codes in text"]
+    missing = [h for h in need if h not in col]
+    if missing:
+        raise SystemExit(f"{path}: missing columns {missing}")
+    out = {}
+    for r in t.rows:
+        if r[col["id"]] in (None, ""):
+            continue
+        out[_num(r[col["id"]])] = SheetRow(_num(r[col["hijri day"]]), _num(r[col["month"]]), _num(r[col["year"]]),
+                                           str(r[col["text"]] or "").strip(), cell_codes(str(r[col["codes in text"]] or "")))
+    return out
+
+
+# English entries the editors kept, translated to Arabic.
+ASHARA_CITIES = {
+    "calcutta": "كلكته", "kolkata": "كلكته", "chennai": "مدراس", "colombo": "كولمبو", "dahod": "دوحد",
+    "dar es salaam": "دار السلام", "dubai": "دبي", "houston": "هيوستن", "indore": "اندور", "jamnagar": "جامنگر",
+    "kapadvanj": "كپرونج", "karachi": "كراچي", "khambat": "كهمبات", "marol": "مرول",
+    "mecca & medina": "المكة المكرمة والمدينة المنورة", "medina": "المدينة المنورة", "misr": "مصر",
+    "mombasa": "ممباسا", "mumbai": "ممبئي", "mumbai & kapadvanj": "ممبئي وكپرونج", "nairobi": "نيروبي",
+    "pune": "پونه", "rampura": "رامپورا", "sidhpur": "سيدهپور", "surat": "سورت", "surat & mumbai": "سورت وممبئي",
+    "udaipur": "اديپور", "zalra patan": "جهالرا پاطن",
+}
+
+
+def translate_english(text: str) -> str | None:
+    """"Ashara Mubaraka held at <city>" → "انعقدت العشرة المباركة في <city>";
+    None for anything else (left out, counted)."""
+    m = re.fullmatch(r"Ashara Mubaraka held at\s*(.*?)\s*\.?", " ".join(text.split()), re.I)
+    if not m:
+        return None
+    city = m.group(1).strip().lower()
+    if city in ("", "-"):
+        return "انعقدت العشرة المباركة"
+    ar = ASHARA_CITIES.get(city)
+    return f"انعقدت العشرة المباركة في {ar}" if ar else None
+
+
 def _key(text: str) -> str:
     return re.sub(r"[\W_]+", "", _norm_ar(text.lower()))
 
 
-def build_rows(tables: dict[str, list[dict]]) -> tuple[list[dict], dict]:
+def build_rows(tables: dict[str, list[dict]], sheet: dict[int, "SheetRow"] | None = None) -> tuple[list[dict], dict]:
+    """Rows for the seed queue. With `sheet` (the editors' corrected review
+    sheet, `read_sheet`), only its entries come in, with its codes, date and
+    text, and each needs a source; the English ones are translated."""
     places = build_places(tables.get("jplaces", []))
     finder = PlaceFinder(places)
     own_sources = {int(r["id"]): r for r in tables.get("jsources", [])}
     stats = {"entries": 0, "skipped_english": 0, "skipped_witness": 0, "skipped_no_book": 0,
              "rows": 0, "repeats_dropped": 0, "merged_other_dates": 0, "place_from_row": 0,
              "place_from_text": 0, "place_general": 0, "date_errors": 0,
+             "not_in_sheet": 0, "translated": 0, "skipped_untranslated": 0, "skipped_unknown_source": 0,
+             "unknown_sources": {},
              "by_source": {}, "by_category": {}, "by_precision": {}}
     groups: dict[str, list[Entry]] = {}
     for e in entries(tables):
         stats["entries"] += 1
         own = own_sources.get(e.source_id)
+        if sheet is not None:
+            row = sheet.get(e.id)
+            if row is None:
+                stats["not_in_sheet"] += 1
+                continue
+            e.day, e.month, e.year = row.day, row.month, row.year
+            if " ".join(row.text.split()) != " ".join(e.raw.split()):
+                e.raw = row.text
+                e.text, text_codes = split_sources(row.text)
+                e.codes += [c for c in text_codes if c not in e.codes]
+            e.codes += [c for c in row.codes if c not in e.codes]
+            if e.lang == "en":
+                ar = translate_english(e.text)
+                if ar is None:
+                    stats["skipped_untranslated"] += 1
+                    continue
+                e.english, e.text, e.lang = e.text, ar, "ar"
+                stats["translated"] += 1
+            if not e.codes:
+                stats["skipped_no_book"] += 1
+            else:
+                groups.setdefault(_key(e.text), []).append(e)
+            continue
         if not e.codes and own is not None and int(own.get("iskitaab") or 0):
             e.codes = [SOURCE_CODES.get(e.source_id) or f"src{e.source_id}"]
         # Only what a book says goes in: not the English diary lines, not
@@ -574,11 +712,13 @@ def build_rows(tables: dict[str, list[dict]]) -> tuple[list[dict], dict]:
                 stats["repeats_dropped"] += 1
                 continue
             seen.add((e.day, e.month, e.year))
-            # Another date of the same Arabic report a year or less away is a
-            # second opinion ("وقيل"); otherwise (a visit repeated over the
-            # years, an English diary line) it is its own event.
+            # Another date of the same Arabic report a year or less away, in
+            # the old chronicles (to 974 AH), is a second opinion ("وقيل").
+            # Later the same line is a yearly event (the Ashara, a journey)
+            # or a diary entry, and so is anything first written in English.
             for c in mine:
-                if e.lang != "en" and c[0].lang != "en" and abs(e.year - c[0].year) <= 1:
+                if (e.lang != "en" and c[0].lang != "en" and not e.english and not c[0].english
+                        and max(e.year, c[0].year) <= OPINION_YEAR_MAX and abs(e.year - c[0].year) <= 1):
                     c.append(e)
                     break
             else:
@@ -590,19 +730,32 @@ def build_rows(tables: dict[str, list[dict]]) -> tuple[list[dict], dict]:
         codes: list[str] = []
         for e in [first, *others]:
             codes += [c for c in e.codes if c not in codes]
+        notes: list[str] = []
         sources = []
         for c in codes:
-            s = source_for(c)
-            if s is None:  # a book of the source table with no code of its own
+            if re.fullmatch(r"src\d+", c):  # a book of the source table with no code of its own
                 own = own_sources[int(c[3:])]
                 s = {"kind": "book", "title": str(own.get("ism") or ""), "work": str(own.get("name") or ""),
                      "author": str(own.get("author") or "") or None}
-            sources.append({**s, "quote": first.raw[:500]})
+            else:
+                s = source_of(c, first.year, first.month, first.day)
+            if s is None:
+                stats["unknown_sources"][c] = stats["unknown_sources"].get(c, 0) + 1
+                continue
+            m = re.search(r"(\d{4})$", s["title"])
+            if m and s["work"].startswith(tuple(YEARLY.values())) and int(m.group(1)) != first.year:
+                notes.append(f"source year {m.group(1)} differs from the entry's year {first.year}")
+            if all((x["title"], x["work"]) != (s["title"], s["work"]) for x in sources):  # (ع) and عيون الاخبار
+                sources.append({**s, "quote": first.raw[:500]})
+        if not sources:
+            stats["skipped_unknown_source"] += 1
+            continue
+        if first.english:
+            notes.append("translated from the English: " + first.english)
         for s in sources:
             stats["by_source"][s["work"] if s.get("work") else s["title"]] = \
                 stats["by_source"].get(s["work"] if s.get("work") else s["title"], 0) + 1
 
-        notes = []
         place = None
         if first.place_id in places:
             place = places[first.place_id].payload(0.9, "horizons_place")
@@ -683,8 +836,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, help="candidates.jsonl")
     ap.add_argument("--review", type=Path, help="a CSV to check by eye")
     ap.add_argument("--upload", action="store_true", help="send the rows to the seed queue")
+    ap.add_argument("--sheet", type=Path, help="the editors' corrected review sheet (.xlsx or .csv)")
     a = ap.parse_args(argv)
-    rows, stats = build_rows(parse_dump(a.dump.read_text(encoding="utf-8")))
+    rows, stats = build_rows(parse_dump(a.dump.read_text(encoding="utf-8")),
+                             read_sheet(a.sheet) if a.sheet else None)
     if a.out:
         with a.out.open("w", encoding="utf-8") as f:
             for r in rows:

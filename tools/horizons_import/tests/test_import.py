@@ -22,7 +22,7 @@ class ImportTest(unittest.TestCase):
         cls.rows = {r["external_id"]: r for r in rows}
 
     def test_dump_parses_quotes_and_escapes(self):
-        self.assertEqual(len(self.tables["jadwalmain"]), 19)
+        self.assertEqual(len(self.tables["jadwalmain"]), 24)
         self.assertEqual(self.tables["jsources"][0]["name"], "Don't Know")
         self.assertEqual(self.rows["horizons:15"]["summary"], 'It\'s a "quoted" line\\with a backslash')
 
@@ -52,7 +52,7 @@ class ImportTest(unittest.TestCase):
         for gone in ("horizons:9", "horizons:10", "horizons:14", "horizons:17"):
             self.assertNotIn(gone, self.rows)
         self.assertEqual((self.stats["skipped_english"], self.stats["skipped_witness"],
-                          self.stats["skipped_no_book"]), (2, 1, 1))
+                          self.stats["skipped_no_book"]), (4, 2, 3))
         for r in self.rows.values():
             self.assertEqual({s["kind"] for s in r["sources"]}, {"book"})
 
@@ -118,6 +118,72 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(self.rows["horizons:1"]["category"], "birth")
         self.assertEqual(self.rows["horizons:7"]["category"], "death")
         self.assertEqual(self.rows["horizons:4"]["category"], "event")
+
+
+SHEET = """id,status,reason,language,hijri day,month,year,text,source column,codes in text,place column
+4,imported,,ar,17,9,2,وقعة بدر الكبرى (ع، م),,ع، م،  عيون الاخبار,
+13,imported,,ar,4,5,300,خبر لا مكان له (ف),,ف,
+14,left out,no book source,ar,1,7,1100,شرف سيدنا بدر الدين برتبة الحدية,,طرس 1100,
+20,left out,English,English,10,1,1386,Ashara Mubaraka held at  Mumbai,,الاقتباسات النورانية 1386,
+21,left out,English,English,10,1,1387,Ashara Mubaraka held at  Mumbai,,الاقتباسات النورانية 1387,
+22,left out,no book source,ar,1,10,1391,عيد الفطر في ممبئي,,طرس 1391,
+23,left out,no book source,ar,1,10,1392,عيد الفطر في ممبئي,,طرس 1392,
+24,left out,eye witness,ar,0,9,1385,اْية السنة نور على نور,,الاقتباسات النورانية 1405,
+7,imported,,ar,0,6,86,ومات عبد الملك بدمشق (ق) [xii] وقيل غير ذلك,,ق،  ر1335,
+"""
+
+
+class SheetTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        p = Path(tempfile.mkdtemp()) / "sheet.csv"
+        p.write_text(SHEET, encoding="utf-8-sig")
+        cls.sheet = I.read_sheet(p)
+        rows, cls.stats = I.build_rows(I.parse_dump(DUMP), cls.sheet)
+        cls.rows = {r["external_id"]: r for r in rows}
+
+    def test_only_sheet_rows(self):
+        self.assertEqual(set(self.rows), {f"horizons:{i}" for i in (4, 13, 14, 20, 21, 22, 23, 24, 7)})
+        self.assertEqual(self.stats["translated"], 2)
+
+    def test_codes_column(self):
+        self.assertEqual([s["work"] for s in self.rows["horizons:4"]["sources"]], ["Uyun al-Akhbar", "Muntaza al-Akhbar"],
+                         "a full name is the same source as its code")
+        s = self.rows["horizons:14"]["sources"][0]
+        self.assertEqual((s["title"], s["work"]), ("طرس 1100", "Tirs 1100 AH"))
+        self.assertEqual([x["work"][:24] for x in self.rows["horizons:7"]["sources"]],
+                         ["Kitab al-Manaqib wal-Mat", "Risalah Ramadaniyya 1335"])
+
+    def test_sheet_text_and_date_win(self):
+        self.assertEqual(self.rows["horizons:7"]["summary"], "ومات عبد الملك بدمشق وقيل غير ذلك")
+        self.assertEqual(self.rows["horizons:24"]["date"]["precision"], "month", "the editor filled in the month")
+
+    def test_dai_of_the_date(self):
+        self.assertEqual(I.dai_on(1333, 3, 10), "Syedna Abdullah Badruddin RA")
+        self.assertEqual(I.dai_on(1333, 3, 11), "Syedna Taher Saifuddin RA")
+        self.assertEqual(I.dai_on(1333), "Syedna Taher Saifuddin RA", "no month: the year's end")
+        self.assertEqual(I.dai_on(1385, 7, 19), "Syedna Taher Saifuddin RA")
+        self.assertEqual(I.dai_on(1385, 7, 20), "Syedna Mohammed Burhanuddin RA")
+        self.assertEqual(I.dai_on(1435, 1, 10), "Syedna Mohammed Burhanuddin RA")
+        self.assertEqual(I.dai_on(1440, 9, 1), "Syedna Mufaddal Saifuddin TUS")
+        self.assertEqual(self.rows["horizons:20"]["sources"][0]["author"], "Syedna Mohammed Burhanuddin RA")
+        r = self.rows["horizons:24"]
+        self.assertEqual(r["sources"][0]["author"], "Syedna Mohammed Burhanuddin RA", "the source's own year")
+        self.assertIn("source year 1405 differs from the entry's year 1385", r["notes"])
+
+    def test_english_translated(self):
+        r = self.rows["horizons:20"]
+        self.assertEqual((r["title"], r["lang"]), ("انعقدت العشرة المباركة في ممبئي", "ar"))
+        self.assertIn("translated from the English: Ashara Mubaraka held at Mumbai", r["notes"])
+        self.assertEqual(I.translate_english("Ashara Mubaraka held at  Surat & Mumbai"),
+                         "انعقدت العشرة المباركة في سورت وممبئي")
+        self.assertEqual(I.translate_english("Ashara Mubaraka held at -"), "انعقدت العشرة المباركة")
+        self.assertIsNone(I.translate_english("Huzurala TUS arrived in Mumbai"))
+
+    def test_yearly_events_are_not_merged(self):
+        for i in (20, 21, 22, 23):
+            self.assertIsNone(self.rows[f"horizons:{i}"]["details"], i)
 
 
 if __name__ == "__main__":

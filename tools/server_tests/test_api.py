@@ -1577,8 +1577,10 @@ class ApiTest(unittest.TestCase):
 
     def horizons_rows(self, dump):
         tmp = Path(tempfile.mkdtemp())
+        sheet = os.environ.get("JDV_HORIZONS_SHEET")  # with JDV_HORIZONS_DUMP: the editors' sheet, locally only
         p = subprocess.run([sys.executable, "-I", str(TOOLS / "horizons_import" / "import_horizons.py"), str(dump),
-                            "--out", str(tmp / "c.jsonl")], capture_output=True, text=True)
+                            "--out", str(tmp / "c.jsonl")] + (["--sheet", sheet] if sheet else []),
+                           capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         return [json.loads(l) for l in (tmp / "c.jsonl").read_text(encoding="utf-8").splitlines()]
 
