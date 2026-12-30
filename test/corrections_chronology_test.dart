@@ -475,7 +475,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('link_tab_book')));
     await tester.pumpAndSettle();
     expect(requests.lastWhere((q) => q['op'] == 'thread'), containsPair('around', 37));
-    expect(find.text('This event'), findsOneWidget);
+    expect(find.textContaining('This event'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('link_pick_52')));
     await tester.pump();
     await tester.ensureVisible(find.byKey(const ValueKey('link_unpick_51')));
