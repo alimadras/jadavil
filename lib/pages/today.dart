@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:jadavil/calendar/date_format.dart';
@@ -83,7 +85,7 @@ class _TodayState extends State<Today> {
     HomePlaceService.instance.choice.addListener(_rebuildProfile);
     _load();
     _loadLatest();
-    _rebuildProfile();
+    _rebuildProfileNow();
   }
 
   Future<void> _loadLatest() async {
@@ -96,8 +98,16 @@ class _TodayState extends State<Today> {
     }
   }
 
-  /// Re-learn the reader's taste from every mark on this phone.
-  Future<void> _rebuildProfile() async {
+  /// Re-learn the reader's taste from every mark on this phone (gathered:
+  /// marking several cards quickly re-learns once).
+  Timer? _profileTimer;
+
+  void _rebuildProfile() {
+    _profileTimer?.cancel();
+    _profileTimer = Timer(const Duration(milliseconds: 400), _rebuildProfileNow);
+  }
+
+  Future<void> _rebuildProfileNow() async {
     final marks = await DBHelper.instance.relevanceMarks();
     final events = await DBHelper.instance.eventsByIds(marks.keys);
     final home = HomePlaceService.instance.place;
@@ -114,6 +124,8 @@ class _TodayState extends State<Today> {
     _calendar.removeListener(_load);
     _basis.removeListener(_load);
     DBHelper.instance.changes.removeListener(_requery);
+    _requeryTimer?.cancel();
+    _profileTimer?.cancel();
     HomePlaceService.instance.choice.removeListener(_rebuildProfile);
     _deck.dispose();
     super.dispose();
@@ -156,24 +168,56 @@ class _TodayState extends State<Today> {
     _jumpToFirstUnmarked();
   }
 
+  /// The reader's relevance marks on these events: one query for all of
+  /// them (a day can be hundreds of cards).
   Future<Map<int, int>> _readMarks(List<HistEvent> events) async {
-    final out = <int, int>{};
-    for (final e in events) {
-      final m = (await DBHelper.instance.mine(e.id))['${e.id}:relevance:'];
-      final s = (m?['score'] as num?)?.toInt();
-      if (s != null) out[e.id] = s;
-    }
-    return out;
+    final all = await DBHelper.instance.relevanceMarks();
+    return {
+      for (final e in events)
+        if (all[e.id] != null) e.id: all[e.id]!,
+    };
   }
 
   /// The cards in view. The deck runs through time (observances first, then
   /// oldest to newest) so the year scrubber under it can jump straight to a
   /// year; the list keeps the server's order (selected, then relevance).
   List<HistEvent> get _shown {
-    final l = _all;
-    if (_listView) return l;
-    // The deck holds the whole day (after the filters): every card can be marked.
-    return [...l]..sort(compareChronological);
+    final key = (_events, _filter, _fatimidFilter, _listView);
+    if (_shownKey != key) {
+      final l = _all;
+      // The deck holds the whole day (after the filters): every card can be marked.
+      _shownCache = _listView ? l : ([...l]..sort(compareChronological));
+      _shownKey = key;
+    }
+    return _shownCache;
+  }
+
+  // _shown and the personal ranking are worked out once per change of their
+  // inputs, not on every frame of a swipe (a day can be hundreds of cards).
+  Object? _shownKey;
+  List<HistEvent> _shownCache = const [];
+  Object? _topKey;
+  List<HistEvent> _topCache = const [];
+
+  /// The tiles under the card [except]: the ranking is computed once (one
+  /// more than needed), then the card in view is left out.
+  List<HistEvent> _topFor(List<HistEvent> shown, int except) {
+    final key = (shown, _profile, _marks);
+    if (_topKey != key) {
+      _topCache = personalTop(shown, _profile, marks: _marks, count: topCount + 1);
+      _topKey = key;
+    }
+    final out = <HistEvent>[];
+    var general = 0;
+    for (final e in _topCache) {
+      if (e.id == except) continue;
+      if (e.section != 'fatimid') {
+        if (general == topCount) break;
+        general++;
+      }
+      out.add(e);
+    }
+    return out;
   }
 
   bool get _fatimidFilter =>
@@ -274,8 +318,36 @@ class _TodayState extends State<Today> {
     }
   }
 
-  /// Cache changed underneath (sync): re-read without touching the network.
-  Future<void> _requery() async {
+  /// Cache changed underneath (sync, a mark and its queue): re-read without
+  /// touching the network. A mark writes several times in a row, so changes
+  /// are gathered for a moment and read once; one re-read runs at a time.
+  Timer? _requeryTimer;
+  bool _requerying = false;
+  bool _requeryAgain = false;
+
+  void _requery() {
+    _requeryTimer?.cancel();
+    _requeryTimer = Timer(const Duration(milliseconds: 250), _runRequery);
+  }
+
+  Future<void> _runRequery() async {
+    if (_requerying) {
+      _requeryAgain = true;
+      return;
+    }
+    _requerying = true;
+    try {
+      await _requeryNow();
+    } finally {
+      _requerying = false;
+    }
+    if (_requeryAgain && mounted) {
+      _requeryAgain = false;
+      _requery();
+    }
+  }
+
+  Future<void> _requeryNow() async {
     if (_loading) return;
     final gen = _generation;
     final (m, d) = _monthDay;
@@ -522,7 +594,7 @@ class _TodayState extends State<Today> {
               ),
             ]),
             TopRelevantStrip(
-              events: personalTop(shown, _profile, marks: _marks, except: e.id, count: topCount),
+              events: _topFor(shown, e.id),
               marked: _marks.keys.toSet(),
               onTap: (t) {
                 final j = shown.indexWhere((x) => x.id == t.id);
