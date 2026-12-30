@@ -363,7 +363,8 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('corr_save')));
     await tester.pumpAndSettle();
     var sent = (requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
-    expect((sent['kind'], sent['field'], sent['person']), ('correction', 'person', {'id': 41}));
+    expect((sent['kind'], sent['field']), ('correction', 'person'));
+    expect(sent['person'], {'id': 41});
     expect(sent.containsKey('source'), isFalse, reason: 'a source is optional');
     expect(find.text('Person saved · +5 points'), findsOneWidget);
 
