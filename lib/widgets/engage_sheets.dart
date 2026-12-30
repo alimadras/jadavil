@@ -117,15 +117,22 @@ Map<String, Object?>? _source(TextEditingController title, TextEditingController
 /// title and the date need a source; a place does not (readers often just
 /// know it). Several readers backing the same value apply it to the event;
 /// the original stays visible.
+///
+/// [editing] is one of the reader's own proposals (as `proposals` lists
+/// it): the sheet opens on its field with its value filled in, the field
+/// can't change, and a person comes back with `replaces` (people have one
+/// proposal each, so the fix must say which; any other field is one per
+/// reader and a re-send replaces it anyway).
 Future<Map<String, Object?>?> showCorrectionSheet(BuildContext context,
-    {required HistEvent event, CorrectionField? field}) {
-  return _sheet(context, _CorrectionForm(event: event, initial: field));
+    {required HistEvent event, CorrectionField? field, Map<String, dynamic>? editing}) {
+  return _sheet(context, _CorrectionForm(event: event, initial: field, editing: editing));
 }
 
 class _CorrectionForm extends StatefulWidget {
-  const _CorrectionForm({required this.event, this.initial});
+  const _CorrectionForm({required this.event, this.initial, this.editing});
   final HistEvent event;
   final CorrectionField? initial;
+  final Map<String, dynamic>? editing;
 
   @override
   State<_CorrectionForm> createState() => _CorrectionFormState();
@@ -133,7 +140,8 @@ class _CorrectionForm extends StatefulWidget {
 
 class _CorrectionFormState extends State<_CorrectionForm> {
   final _form = GlobalKey<FormState>();
-  late CorrectionField _field = widget.initial ??
+  late CorrectionField _field = CorrectionField.parse(widget.editing?['field'] as String?) ??
+      widget.initial ??
       (widget.event.needsLocation && widget.event.place == null ? CorrectionField.place : CorrectionField.title);
 
   // title
@@ -175,6 +183,51 @@ class _CorrectionFormState extends State<_CorrectionForm> {
   void initState() {
     super.initState();
     _bce = (widget.event.date.displayYear ?? 1) < 0;
+    final ed = widget.editing;
+    if (ed != null) _prefill(ed);
+  }
+
+  /// Fill the form from one of the reader's proposals.
+  void _prefill(Map<String, dynamic> p) {
+    final v = (p['value'] as Map? ?? const {}).cast<String, dynamic>();
+    final src = (p['source'] as Map?)?.cast<String, dynamic>();
+    _srcTitle.text = src?['title'] as String? ?? '';
+    _srcUrl.text = src?['url'] as String? ?? '';
+    _note.text = p['note'] as String? ?? '';
+    switch (_field) {
+      case CorrectionField.title:
+        _title.text = v['title'] as String? ?? _title.text;
+      case CorrectionField.date:
+        final d = (v['date'] as Map?)?.cast<String, dynamic>();
+        if (d == null) break;
+        _calendar = d['calendar'] as String? ?? 'western';
+        _precision = DatePrecision.values.firstWhere((x) => x.name == d['precision'], orElse: () => DatePrecision.day);
+        final y = (d['year'] as num?)?.toInt() ?? 1;
+        _bce = _calendar == 'western' && y <= 0;
+        _year.text = '${_bce ? 1 - y : y}';
+        _month = (d['month'] as num?)?.toInt() ?? 1;
+        _day.text = '${(d['day'] as num?)?.toInt() ?? 1}';
+      case CorrectionField.place:
+        final id = (v['place_id'] as num?)?.toInt();
+        if (id != null) {
+          _placePick = PlaceHit(id: id, name: v['name'] as String? ?? '', area: v['area'] as String?,
+              country: v['country'] as String?);
+        } else {
+          _placeNew = true;
+          _placeName.text = v['name'] as String? ?? '';
+          _country.text = v['country'] as String? ?? '';
+          _area.text = v['area'] as String? ?? '';
+        }
+      case CorrectionField.person:
+        final id = (v['person_id'] as num?)?.toInt();
+        if (id != null) {
+          _personPick = PersonHit(id: id, name: v['name'] as String? ?? '', description: v['description'] as String?);
+        } else {
+          _personNew = true;
+          _personName.text = v['name'] as String? ?? '';
+          _personDesc.text = v['description'] as String? ?? '';
+        }
+    }
   }
 
   bool get _hijri => _calendar == 'hijri';
@@ -371,6 +424,7 @@ class _CorrectionFormState extends State<_CorrectionForm> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _SheetTitle(
             switch (_field) {
+              _ when widget.editing != null => 'Edit your proposal',
               CorrectionField.place when _addingPlace => 'Add the place',
               CorrectionField.person => 'Add a person',
               _ => 'Suggest a correction',
@@ -386,7 +440,8 @@ class _CorrectionFormState extends State<_CorrectionForm> {
           ],
           showSelectedIcon: false,
           selected: {_field},
-          onSelectionChanged: (s) => setState(() {
+          // Editing a proposal keeps its field.
+          onSelectionChanged: widget.editing != null ? null : (s) => setState(() {
             _field = s.first;
             _pickError = null;
             _searchError = null;
@@ -534,14 +589,17 @@ class _CorrectionFormState extends State<_CorrectionForm> {
             }
             if (!ok) return;
             final src = _source(_srcTitle, _srcUrl);
+            final replaces = widget.editing?['id'];
             Navigator.pop(context, {
               'field': _field.wire,
+              if (_field == CorrectionField.person && replaces is num) 'replaces': replaces.toInt(),
               ..._value(),
               if (src != null) 'source': src,
               if (_trimOrNull(_note.text) != null) 'note': _note.text.trim(),
             });
           },
           child: Text(switch (_field) {
+            _ when widget.editing != null => 'Save changes',
             CorrectionField.place when _addingPlace => 'Add place',
             CorrectionField.person => 'Add person',
             _ => 'Send correction',

@@ -94,6 +94,53 @@ class _EngagePanelState extends State<EngagePanel> {
     }
   }
 
+  /// Your own proposal, still open: change it. People are fixed in place
+  /// (`replaces`); any other field is one per reader, so the re-send does it.
+  Future<void> _editProposal(Map<String, dynamic> p) async {
+    if (!await _ensureSignedIn() || !mounted) return;
+    final f = await showCorrectionSheet(context, event: widget.event, editing: p);
+    if (f == null || !mounted) return;
+    await _submit(EngageKind.correction, f, 'Change');
+    if (mounted && f['replaces'] != null) await _loadMine();
+  }
+
+  Future<void> _withdraw(Map<String, dynamic> p, {required bool link}) async {
+    if (_busy || !await _ensureSignedIn() || !mounted) return;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(link ? 'Withdraw this link?' : 'Withdraw this proposal?'),
+        content: const Text('It is taken off the list, with the points it earned. You can propose it again later.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it')),
+          TextButton(
+              key: const ValueKey('withdraw_confirm'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Withdraw')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await EngagementService.instance.withdraw(_id, (p['id'] as num).toInt());
+      if (!mounted) return;
+      _snack('Withdrawn');
+      await _loadMine();
+      await _loadProposals();
+    } on ApiException catch (e) {
+      if (mounted) {
+        _snack(e.error == 'applied'
+            ? 'It is on the event already. Ask the editors to change it.'
+            : 'Not withdrawn (${e.error})');
+      }
+    } catch (_) {
+      if (mounted) _snack('Could not reach Jadavil. Try again when you are online.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _flag(Map<String, dynamic> item) async {
     if (!await _ensureSignedIn() || !mounted) return;
     final reason = await showDialog<String>(
@@ -208,7 +255,11 @@ class _EngagePanelState extends State<EngagePanel> {
             ? 'You have proposed $kPersonProposalsMax people for this event already.'
             : person && r.error == 'same_value'
                 ? 'That person is on this event already.'
-                : _errors[r.error] ?? 'Not saved (${r.error})';
+                : r.error == 'applied'
+                    ? 'It is on the event already. Ask the editors to change it.'
+                    : r.error == 'duplicate'
+                        ? 'You proposed that already.'
+                        : _errors[r.error] ?? 'Not saved (${r.error})';
       } else if (!r.sent) {
         msg = '$label saved · will send when you are online';
       } else if (r.estimatedPoints > 0) {
@@ -402,6 +453,9 @@ class _EngagePanelState extends State<EngagePanel> {
               proposal: {...c, 'shown': c['applied'] == true},
               shownLabel: c['decision'] == 'accept' ? 'applied by an editor' : 'applied',
               onVote: _busy || c['decision'] == 'reject' ? null : () => _vote(c),
+              // Older apps' other dates can be withdrawn but not edited here.
+              onEdit: _busy || c['applied'] == true || c['field'] == null ? null : () => _editProposal(c),
+              onWithdraw: _busy || c['applied'] == true ? null : () => _withdraw(c, link: false),
             ),
           for (final l in _linkProposals)
             _ProposalTile(
@@ -412,6 +466,7 @@ class _EngagePanelState extends State<EngagePanel> {
               proposal: l,
               shownLabel: 'in the chronology',
               onVote: _busy || l['decision'] == 'reject' ? null : () => _vote(l),
+              onWithdraw: _busy || l['shown'] == true ? null : () => _withdraw(l, link: true),
             ),
         ],
         const SizedBox(height: 20),
@@ -517,7 +572,13 @@ class _ProposalTile extends StatelessWidget {
     required this.onVote,
     this.titleDirection,
     this.shownLabel = 'on the card',
+    this.onEdit,
+    this.onWithdraw,
   });
+
+  /// Your own, not yet in force: change it / take it back (null hides).
+  final VoidCallback? onEdit;
+  final VoidCallback? onWithdraw;
   final String shownLabel;
   final IconData icon;
   final String title;
@@ -556,6 +617,22 @@ class _ProposalTile extends StatelessWidget {
           ]),
         ),
         const SizedBox(width: 8),
+        if (mine && onEdit != null)
+          IconButton(
+            key: ValueKey('edit_${proposal['id']}'),
+            tooltip: 'Edit',
+            visualDensity: VisualDensity.compact,
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined, size: 20),
+          ),
+        if (mine && onWithdraw != null)
+          IconButton(
+            key: ValueKey('withdraw_${proposal['id']}'),
+            tooltip: 'Withdraw',
+            visualDensity: VisualDensity.compact,
+            onPressed: onWithdraw,
+            icon: const Icon(Icons.undo, size: 20),
+          ),
         if (!mine)
           FilterChip(
             key: ValueKey('agree_${proposal['id']}'),

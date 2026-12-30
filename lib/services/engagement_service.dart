@@ -120,7 +120,8 @@ class EngagementService {
       ...fields,
     };
     final prev = (await DBHelper.instance.mine(eventId))[key];
-    var estimate = prev == null ? kind.rule.base : 0;
+    // Fixing your own proposal in place (`replaces`) earns nothing new.
+    var estimate = prev == null && fields['replaces'] == null ? kind.rule.base : 0;
     final bonusNow = _hasBonus(kind, item);
     if (bonusNow && !(prev?['bonus'] == true)) estimate += kind.rule.bonus;
     await DBHelper.instance.putMine(eventId, key, {
@@ -280,6 +281,16 @@ class EngagementService {
   Future<int> vote(int engagementId, bool value) async {
     final b = await SyncService.instance.call({'op': 'vote', 'engagement_id': engagementId, 'value': value});
     if (b['user'] is Map) await AuthService.instance.applyServerUser(b['user']);
+    return (b['points'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Take back your own correction or story link while it is not in force
+  /// (op `withdraw`; 409 `applied` once it is). The points it earned go
+  /// too. Online only; refreshes this event's local rows.
+  Future<int> withdraw(int eventId, int engagementId) async {
+    final b = await SyncService.instance.call({'op': 'withdraw', 'engagement_id': engagementId});
+    if (b['user'] is Map) await AuthService.instance.applyServerUser(b['user']);
+    await loadMine(eventId);
     return (b['points'] as num?)?.toInt() ?? 0;
   }
 

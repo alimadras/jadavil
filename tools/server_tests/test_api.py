@@ -1371,6 +1371,75 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(place(PLAIN_TOKEN, id=pl["id"])["error"], "same_value")
         self.assertEqual(place(PLAIN_TOKEN, id=99999999)["error"], "field:place.id")
 
+    def test_69a_fixing_and_withdrawing_proposals(self):
+        eid = self.rules_setup()
+        person = lambda tok, **p: self.correct(eid, tok, field="person", person=p)
+        mine = lambda tok: [c for c in self.corrections(eid, token=tok) if c["field"] == "person" and c["mine"]]
+
+        # A reader fixes their own misspelling in place: same row, no new points.
+        self.assertTrue(person(self.T10, name="Jawhar al-Siqqili")["ok"])
+        before = self.points(10)
+        p = mine(self.T10)[0]
+        r = self.correct(eid, self.T10, field="person", person={"name": "Jawhar al-Siqilli"}, replaces=p["id"])
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["points"], 0)
+        self.assertEqual(self.points(10), before)
+        fixed = mine(self.T10)
+        self.assertEqual([(c["id"], c["value"]["name"]) for c in fixed], [(p["id"], "Jawhar al-Siqilli")])
+        items = self.call({"op": "myEngagements", "event_id": eid}, token=self.T10)[1]["items"]
+        self.assertIn("person:n:jawhar al-siqilli", [i.get("ukey") for i in items])
+        # Not someone else's, and not into another field.
+        self.assertEqual(self.correct(eid, PLAIN_TOKEN, field="person", person={"name": "X Y"}, replaces=p["id"])["error"],
+                         "not_found")
+        self.assertEqual(self.correct(eid, self.T10, field="title", title="A new title",
+                                      source={"title": "s"}, replaces=p["id"])["error"], "field_changed")
+
+        # Withdraw: the row and its points go; proposing again earns them again.
+        self.assertTrue(person(self.T11, name="Someone Else")["ok"])
+        sid = mine(self.T11)[0]["id"]
+        with_it = self.points(11)
+        st, w = self.call({"op": "withdraw", "engagement_id": sid}, token=self.T11)
+        self.assertEqual((st, w["withdrawn"], w["points"]), (200, True, -5), w)
+        self.assertEqual(self.points(11), with_it - 5)
+        self.assertEqual(mine(self.T11), [])
+        self.assertEqual(self.call({"op": "withdraw", "engagement_id": p["id"]}, token=self.T11)[0], 404, "not yours")
+        self.assertTrue(person(self.T11, name="Someone Else")["ok"])
+        self.assertEqual(self.points(11), with_it)
+
+        # Three readers misspell the same new person: it is applied, misspelled.
+        for tok in (PLAIN_TOKEN, self.T10, self.T13):
+            self.assertTrue(person(tok, name="Badr al-Jamalli")["ok"])
+        self.assertIn("Badr al-Jamalli", [x["name"] for x in self.ev(eid)["people"]])
+        typo_id = int(self.sql("SELECT id FROM jdv_people WHERE name = 'Badr al-Jamalli'")[0]["id"])
+        badr = [c for c in self.corrections(eid) if c["value"].get("name") == "Badr al-Jamalli"]
+        self.assertEqual(len(badr), 3)
+        # Applied: readers can't withdraw it any more.
+        self.assertEqual(self.call({"op": "withdraw", "engagement_id": 0}, token=PLAIN_TOKEN)[1]["error"],
+                         "field:engagement_id")
+        own = [c for c in self.corrections(eid, token=PLAIN_TOKEN) if c["mine"] and c["value"].get("name") == "Badr al-Jamalli"][0]
+        st, w = self.call({"op": "withdraw", "engagement_id": own["id"]}, token=PLAIN_TOKEN)
+        self.assertEqual((st, w["error"]), (409, "applied"))
+        # The editor fixes the spelling once: all three proposals follow, the
+        # event shows the right name, and the misspelled person is gone.
+        self.admin("jadavil_corrections.php", {"action": "edit", "id": badr[0]["id"],
+                                               "name": "Badr al-Jamali", "description": "vizier"})
+        names = [x["name"] for x in self.ev(eid)["people"]]
+        self.assertIn("Badr al-Jamali", names)
+        self.assertNotIn("Badr al-Jamalli", names)
+        fixed = [c for c in self.corrections(eid) if c["value"].get("name") == "Badr al-Jamali"]
+        self.assertEqual((len(fixed), {c["value"].get("description") for c in fixed}), (3, {"vizier"}))
+        self.assertTrue(all(c["applied"] for c in fixed))
+        self.assertEqual(self.sql(f"SELECT id FROM jdv_people WHERE id = {typo_id}"), [])
+        self.assertEqual(self.log_actions()[-1], "proposal.edit")
+        # Titles are edited the same way.
+        other = self.visible_event(f"id <> {eid} AND category = 'event'")
+        self.assertTrue(self.correct(other, self.T11, field="title", title="Another better title",
+                                     source={"title": "s"})["ok"])
+        title_id = [c for c in self.corrections(other, token=self.T11) if c["mine"]][0]["id"]
+        self.admin("jadavil_corrections.php", {"action": "edit", "id": title_id, "title": "Another, better title"})
+        self.assertEqual([c["value"]["title"] for c in self.corrections(other) if c["id"] == title_id],
+                         ["Another, better title"])
+
     def test_70_admin_pages_need_the_password(self):
         status, body = self.admin("jadavil.php", auth=False)
         self.assertEqual(status, 403)

@@ -57,6 +57,7 @@ void main() {
   late List<Map<String, dynamic>> requests;
   late Map<String, Object?> contributions;
   Map<String, dynamic>? served; // the `event` op answers this instead, when set
+  var extraCorrections = <Map<String, Object?>>[]; // more of 37's proposals
 
   http.Response ok(Map<String, Object?> b) => http.Response(jsonEncode({'ok': true, ...b}), 200,
       headers: {'content-type': 'application/json; charset=utf-8'});
@@ -70,6 +71,7 @@ void main() {
     requests = [];
     contributions = {'items': [], 'more': false, 'totals': {}, 'grants': [], 'grants_total': 0};
     served = null;
+    extraCorrections = [];
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
       final body = (jsonDecode(req.body) as Map).cast<String, dynamic>();
@@ -100,6 +102,7 @@ void main() {
                     {'id': 61, 'field': 'place', 'value': {'name': 'Princeton', 'country': 'United States'},
                      'author': 'Husain A.', 'mine': false, 'my_vote': null, 'support': 1.3, 'needed': 3.0,
                      'applied': false, 'decision': null},
+                    ...extraCorrections,
                   ]
                 : [],
             'links': body['event_id'] == 37
@@ -123,6 +126,8 @@ void main() {
                      'events': thread, 'truncated': false});
         case 'vote':
           return ok({'points': 1, 'status': 'verified', 'user': user});
+        case 'withdraw':
+          return ok({'withdrawn': true, 'points': -5, 'user': user});
         case 'places':
           return ok({
             'places': [
@@ -387,6 +392,48 @@ void main() {
     // One local row per person.
     expect((await DBHelper.instance.mine(37)).keys,
         containsAll(['37:correction:person:41', '37:correction:person:n:jawhar al-siqilli']));
+  });
+
+  testWidgets('your own open proposals: edit fixes them in place, withdraw takes them back', (tester) async {
+    await tall(tester);
+    await signIn();
+    extraCorrections = [
+      {'id': 70, 'field': 'person', 'value': {'name': 'Jawhar al-Siqqili'}, 'author': 'Plain', 'mine': true,
+       'my_vote': null, 'support': 1.3, 'needed': 3.0, 'applied': false, 'decision': null},
+      {'id': 71, 'field': 'title', 'value': {'title': 'Mine, applied'}, 'author': 'Plain', 'mine': true,
+       'my_vote': null, 'support': 5.0, 'needed': 3.0, 'applied': true, 'decision': null},
+    ];
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: EventDetailPage(event: HistEvent.fromJson(base))));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.byKey(const ValueKey('edit_70')));
+    expect(find.byKey(const ValueKey('withdraw_70')), findsOneWidget);
+    expect(find.byKey(const ValueKey('edit_71')), findsNothing, reason: 'in force: only the editors change it');
+    expect(find.byKey(const ValueKey('withdraw_71')), findsNothing);
+    expect(find.byKey(const ValueKey('edit_60')), findsNothing, reason: 'not yours');
+    expect(find.byKey(const ValueKey('withdraw_62')), findsOneWidget, reason: 'your story link, not shown yet');
+    expect(find.byKey(const ValueKey('edit_62')), findsNothing, reason: 'a link is withdrawn, not edited');
+
+    await tester.tap(find.byKey(const ValueKey('edit_70')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit your proposal'), findsOneWidget);
+    final name = find.byKey(const ValueKey('corr_person'));
+    expect(tester.widget<TextFormField>(name).controller!.text, 'Jawhar al-Siqqili');
+    await tester.enterText(name, 'Jawhar al-Siqilli');
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
+    await tester.pumpAndSettle();
+    final sent = (requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
+    expect((sent['field'], sent['replaces']), ('person', 70));
+    expect(sent['person'], {'name': 'Jawhar al-Siqilli'});
+    expect(find.text('Change saved'), findsOneWidget, reason: 'a fix earns nothing new');
+
+    await reveal(tester, find.byKey(const ValueKey('withdraw_70')));
+    await tester.tap(find.byKey(const ValueKey('withdraw_70')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('withdraw_confirm')));
+    await tester.pumpAndSettle();
+    expect(requests.lastWhere((q) => q['op'] == 'withdraw'), {'op': 'withdraw', 'engagement_id': 70});
+    expect(find.text('Withdrawn'), findsOneWidget);
   });
 
   testWidgets('people readers added say so', (tester) async {

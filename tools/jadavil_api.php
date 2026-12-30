@@ -387,6 +387,18 @@ try {
         }
     }
 
+    case 'withdraw': {
+        $user = require_user();
+        $id = $body['engagement_id'] ?? null;
+        if (!is_int($id) || $id < 1) fail(400, 'field:engagement_id');
+        try {
+            ok(jdv_withdraw($user, $id));
+        } catch (EngageError $e) {
+            $code = $e->getMessage();
+            fail($code === 'not_found' ? 404 : 409, $code);
+        }
+    }
+
     case 'vote': {
         $u = require_user();
         if (!is_bool($body['value'] ?? true)) fail(400, 'field:value');

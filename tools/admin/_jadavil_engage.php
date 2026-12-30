@@ -225,6 +225,39 @@ function jdv_upsert_engagement(int $userId, int $eventId, string $kind, string $
     return [$id, false, $prev];
 }
 
+/**
+ * Take back every point an engagement earned its author, once per
+ * $reason: a negative ledger row, and the profile total follows. Returns
+ * the points taken.
+ */
+function jdv_take_back_points(int $engagementId, string $reason): int {
+    $g = db()->prepare("SELECT user_id, kind, event_id FROM jdv_engagements WHERE id = ?");
+    $g->bind_param('i', $engagementId);
+    $row = fetch_one($g);
+    if ($row === null) return 0;
+    $uid = (int)$row['user_id'];
+    $s = db()->prepare("SELECT COALESCE(SUM(points), 0) AS p FROM jdv_points_ledger WHERE engagement_id = ? AND user_id = ?");
+    $s->bind_param('ii', $engagementId, $uid);
+    $earned = (int)fetch_one($s)['p'];
+    if ($earned <= 0) return 0;
+    $neg = -$earned;
+    $kind = $row['kind'];
+    $eid = (int)$row['event_id'];
+    $ins = db()->prepare(
+        "INSERT IGNORE INTO jdv_points_ledger (user_id, kind, event_id, engagement_id, reason, points, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())");
+    $ins->bind_param('isiisi', $uid, $kind, $eid, $engagementId, $reason, $neg);
+    $ins->execute();
+    $new = $ins->affected_rows === 1;
+    $ins->close();
+    if (!$new) return 0;
+    $up = db()->prepare("UPDATE jdv_profiles SET points = points + ? WHERE user_id = ?");
+    $up->bind_param('ii', $neg, $uid);
+    $up->execute();
+    $up->close();
+    return $earned;
+}
+
 /** Recompute an event's engagement counters and push it to refresh. */
 function jdv_refresh_event_stats(int $eventId): void {
     $stmt = db()->prepare(
@@ -328,6 +361,7 @@ function jdv_engage_one(array $user, array $it): array {
             $f['body'] = jdv_clean_text($it['text'] ?? null, 'text', true, TEXT_MAX['comment']);
             break;
         case 'correction':
+            if (isset($it['replaces'])) return jdv_engage_replace($user, $it, $ev);
             [$ukey, $f] = jdv_clean_correction($it, $ev, $user);
             break;
         case 'link':
@@ -359,6 +393,39 @@ function jdv_engage_one(array $user, array $it): array {
         throw $e;
     }
     return ['id' => $id, 'points' => $points];
+}
+
+/**
+ * A correction item with `replaces: <engagement id>`: the reader fixes
+ * their own proposal (say a misspelled person) in place, while it is not
+ * in force. Same row, votes and points; nothing new is earned. Errors:
+ * not_found, applied, field_changed, duplicate, plus the field's own.
+ */
+function jdv_engage_replace(array $user, array $it, array $ev): array {
+    $rid = $it['replaces'];
+    if (!is_int($rid) || $rid < 1) throw new EngageError('field:replaces');
+    $row = jdv_proposal_row($rid);
+    if ($row === null || $row['kind'] === 'link' || (int)$row['user_id'] !== (int)$user['id']
+        || (int)$row['event_id'] !== (int)$ev['id'] || $row['status'] !== 'visible') {
+        throw new EngageError('not_found');
+    }
+    $was = (json_decode((string)$row['extra'], true) ?: [])['field'] ?? ($row['kind'] === 'alt_date' ? 'date' : null);
+    if (($it['field'] ?? null) !== $was) throw new EngageError('field_changed');
+    db()->begin_transaction();
+    try {
+        if (jdv_proposal_applied($row)) throw new EngageError('applied');
+        unset($it['replaces']);
+        $fields = $it;
+        unset($fields['kind'], $fields['event_id'], $fields['client_id']);
+        if (!array_key_exists('source', $it)) unset($fields['source']);
+        jdv_rewrite_correction(array_merge($row, ['body' => null, 'extra' => jdv_json(['field' => $was])]), $fields);
+        jdv_proposal_recompute($row);
+        db()->commit();
+    } catch (Throwable $e) {
+        db()->rollback();
+        throw $e;
+    }
+    return ['id' => (int)$row['id'], 'points' => 0];
 }
 
 /**

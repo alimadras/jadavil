@@ -51,7 +51,7 @@ function jdv_correction_columns(int $eventId): ?array {
  * Validate one correction item. Returns [ukey, fields for
  * jdv_upsert_engagement]. The value must differ from what the event shows.
  */
-function jdv_clean_correction(array $it, array $ev, ?array $user = null): array {
+function jdv_clean_correction(array $it, array $ev, ?array $user = null, int $exceptId = 0): array {
     $field = $it['field'] ?? null;
     if (!in_array($field, CORRECTION_FIELDS, true)) throw new EngageError('field:field');
     $cur = jdv_correction_columns((int)$ev['id']);
@@ -94,9 +94,9 @@ function jdv_clean_correction(array $it, array $ev, ?array $user = null): array 
         $uid = (int)($user['id'] ?? 0);
         $n = db()->prepare("SELECT COUNT(*) AS n FROM jdv_engagements
                              WHERE user_id = ? AND event_id = ? AND kind = 'correction'
-                               AND ukey LIKE 'person:%' AND ukey <> ?");
+                               AND ukey LIKE 'person:%' AND ukey <> ? AND id <> ?");
         $eid = (int)$ev['id'];
-        $n->bind_param('iis', $uid, $eid, $ukey);
+        $n->bind_param('iisi', $uid, $eid, $ukey, $exceptId);
         if ((int)(fetch_one($n)['n'] ?? 0) >= PERSON_PROPOSALS_MAX) throw new EngageError('limit');
     }
     $f['extra'] = array_filter(['field' => $field, 'key' => $key, 'value' => $value, 'source' => $src],
@@ -672,3 +672,205 @@ function jdv_correction_text(?string $field, array $value): string {
         return $v !== null;
     })) . $cal . (($d['precision'] ?? 'day') === 'approximate' ? ' (approx.)' : ''));
 }
+
+// ---- editing and withdrawing proposals ----
+
+/** One proposal row (correction, alt_date or link) with what editing needs. */
+function jdv_proposal_row(int $id): ?array {
+    $stmt = db()->prepare("SELECT id, user_id, event_id, kind, ukey, body, extra, status
+                             FROM jdv_engagements WHERE id = ? AND kind IN ('correction', 'alt_date', 'link')");
+    $stmt->bind_param('i', $id);
+    return fetch_one($stmt);
+}
+
+/** Whether this proposal is in force now: its value applied, or its story link shown. */
+function jdv_proposal_applied(array $row): bool {
+    $eventId = (int)$row['event_id'];
+    if ($row['kind'] === 'link') {
+        $t = (int)((json_decode((string)$row['extra'], true) ?: [])['target_id'] ?? 0);
+        if ($t < 1) return false;
+        [$a, $b] = jdv_link_pair($eventId, $t);
+        $q = db()->prepare("SELECT 1 FROM jdv_event_links WHERE a_id = ? AND b_id = ?");
+        $q->bind_param('ii', $a, $b);
+        return fetch_one($q) !== null;
+    }
+    $groups = jdv_correction_groups($eventId);
+    $chosen = jdv_chosen_corrections($groups);
+    $id = (int)$row['id'];
+    foreach ($chosen as $field => $c) {
+        foreach ($field === 'person' ? $c : [$c] as $g) {
+            if (in_array($id, $g['ids'], true)) return true;
+        }
+    }
+    return false;
+}
+
+/** Recompute what a proposal touches once it changed or went away. */
+function jdv_proposal_recompute(array $row): void {
+    if ($row['kind'] === 'link') {
+        $t = (int)((json_decode((string)$row['extra'], true) ?: [])['target_id'] ?? 0);
+        if ($t > 0) {
+            [$a, $b] = jdv_link_pair((int)$row['event_id'], $t);
+            jdv_apply_link_pair($a, $b);
+        }
+        return;
+    }
+    jdv_refresh_event_stats((int)$row['event_id']);
+    jdv_apply_rules((int)$row['event_id']);
+}
+
+/**
+ * Rewrite a correction's value in place ($fields as an engage item gives
+ * them: title, person or place), keeping its author, votes and points. The
+ * ukey and group key are recomputed, so a fixed spelling joins the
+ * proposals of that spelling. Throws EngageError: same_value, duplicate,
+ * field:*.
+ */
+function jdv_rewrite_correction(array $row, array $fields): array {
+    $ev = ['id' => (int)$row['event_id']];
+    $author = ['id' => (int)$row['user_id']];
+    $extra = json_decode((string)$row['extra'], true) ?: [];
+    $item = array_merge(['field' => $extra['field'] ?? null, 'note' => $row['body']],
+                        isset($extra['source']) ? ['source' => $extra['source']] : [], $fields);
+    [$ukey, $f] = jdv_clean_correction($item, $ev, $author, (int)$row['id']);
+    $id = (int)$row['id'];
+    if ($ukey !== $row['ukey']) {
+        $dup = db()->prepare("SELECT 1 FROM jdv_engagements
+                               WHERE user_id = ? AND event_id = ? AND kind = 'correction' AND ukey = ? AND id <> ?");
+        $uid = (int)$row['user_id'];
+        $eid = (int)$row['event_id'];
+        $dup->bind_param('iisi', $uid, $eid, $ukey, $id);
+        if (fetch_one($dup) !== null) throw new EngageError('duplicate');
+    }
+    $json = jdv_json($f['extra']);
+    $body = $f['body'] ?? null;
+    $alt = $f['alt_jdn'] ?? null;
+    $up = db()->prepare("UPDATE jdv_engagements SET kind = 'correction', ukey = ?, body = ?, alt_jdn = ?, extra = ? WHERE id = ?");
+    $up->bind_param('ssisi', $ukey, $body, $alt, $json, $id);
+    $up->execute();
+    $up->close();
+    return ['ukey' => $ukey, 'extra' => $f['extra']];
+}
+
+/** People readers added that are on no event any more: nobody can find them, so they go. */
+function jdv_drop_orphan_people(array $personIds): void {
+    foreach (array_unique($personIds) as $pid) {
+        $del = db()->prepare("DELETE FROM jdv_people WHERE id = ?
+                               AND NOT EXISTS (SELECT 1 FROM jdv_event_people WHERE person_id = ?)");
+        $pid = (int)$pid;
+        $del->bind_param('ii', $pid, $pid);
+        $del->execute();
+        $del->close();
+    }
+}
+
+/** Person ids the event's readers' corrections put on it now. */
+function jdv_applied_person_ids(int $eventId): array {
+    $q = db()->prepare("SELECT applied FROM jdv_event_corrections WHERE event_id = ?");
+    $q->bind_param('i', $eventId);
+    $a = json_decode((string)(fetch_one($q)['applied'] ?? ''), true);
+    return array_map(function ($p) { return (int)($p['person_id'] ?? 0); }, is_array($a) ? ($a['people'] ?? []) : []);
+}
+
+/**
+ * An editor fixes a proposal before deciding: the title, or the name (and
+ * description / country / area) of a person or place suggested new. A
+ * proposal that picked one already in Jadavil can't be retyped (reject it).
+ * Every proposal of the same value is fixed together (they are one group:
+ * the support stays together). If it was applied, the event follows (a misspelled new person is taken
+ * off and the corrected one put on). Returns null, or the error code.
+ */
+function jdv_admin_edit_proposal(string $actor, int $engagementId, array $in): ?string {
+    $row = jdv_proposal_row($engagementId);
+    if ($row === null || $row['kind'] !== 'correction') return 'not_found';
+    $extra = json_decode((string)$row['extra'], true) ?: [];
+    $field = $extra['field'] ?? null;
+    $value = $extra['value'] ?? [];
+    $t = function (string $k) use ($in): ?string {
+        $v = trim((string)($in[$k] ?? ''));
+        return $v === '' ? null : $v;
+    };
+    if ($field === 'title') {
+        $fields = ['title' => $t('title')];
+    } elseif ($field === 'person') {
+        if (isset($value['person_id'])) return 'picked';
+        $fields = ['person' => array_filter(['name' => $t('name'), 'description' => $t('description')],
+            function ($v) { return $v !== null; })];
+    } elseif ($field === 'place') {
+        if (isset($value['place_id'])) return 'picked';
+        $fields = ['place' => array_filter(['name' => $t('name'), 'country' => $t('country'), 'area' => $t('area')],
+            function ($v) { return $v !== null; })];
+    } else {
+        return 'not_editable';
+    }
+    $before = jdv_correction_text($field, $value);
+    $eventId = (int)$row['event_id'];
+    db()->begin_transaction();
+    try {
+        $people = jdv_applied_person_ids($eventId);
+        $new = jdv_rewrite_correction($row, $fields);
+        // The rest of its group: the same value from other readers.
+        foreach (jdv_correction_groups($eventId)[$field] ?? [] as $g) {
+            if (($g['key'] ?? null) !== ($extra['key'] ?? null)) continue;
+            foreach ($g['ids'] as $sid) {
+                if ($sid === $engagementId) continue;
+                $sib = jdv_proposal_row($sid);
+                if ($sib === null) continue;
+                try {
+                    jdv_rewrite_correction($sib, $fields);
+                } catch (EngageError $e) {
+                    // That reader already proposed the fixed value: it keeps counting there.
+                }
+            }
+        }
+        jdv_proposal_recompute($row);
+        jdv_drop_orphan_people($people);
+        db()->commit();
+    } catch (EngageError $e) {
+        db()->rollback();
+        return $e->getMessage();
+    } catch (Throwable $e) {
+        db()->rollback();
+        throw $e;
+    }
+    jdv_admin_log($actor, 'proposal.edit', "engagement:$engagementId",
+                  ['event' => $eventId, 'field' => $field, 'before' => $before,
+                   'after' => jdv_correction_text($field, $new['extra']['value'] ?? [])]);
+    return null;
+}
+
+/**
+ * op withdraw {engagement_id}: a reader takes back their own correction or
+ * story link while it is not in force (else `applied`: ask the editors).
+ * The row, its votes and decisions go, and so do the points it earned (a
+ * 'withdrawn' ledger row), so proposing and withdrawing again earns
+ * nothing.
+ */
+function jdv_withdraw(array $user, int $engagementId): array {
+    $row = jdv_proposal_row($engagementId);
+    if ($row === null || (int)$row['user_id'] !== (int)$user['id'] || $row['status'] !== 'visible') {
+        throw new EngageError('not_found');
+    }
+    db()->begin_transaction();
+    try {
+        if (jdv_proposal_applied($row)) throw new EngageError('applied');
+        $taken = jdv_take_back_points($engagementId, 'withdrawn');
+        foreach (['jdv_votes', 'jdv_decisions'] as $t) {
+            $d = db()->prepare("DELETE FROM `$t` WHERE engagement_id = ?");
+            $d->bind_param('i', $engagementId);
+            $d->execute();
+            $d->close();
+        }
+        $d = db()->prepare("DELETE FROM jdv_engagements WHERE id = ?");
+        $d->bind_param('i', $engagementId);
+        $d->execute();
+        $d->close();
+        jdv_proposal_recompute($row);
+        db()->commit();
+    } catch (Throwable $e) {
+        db()->rollback();
+        throw $e;
+    }
+    return ['withdrawn' => true, 'points' => -$taken, 'user' => jdv_user_public((int)$user['id'])];
+}
+
