@@ -288,8 +288,9 @@ class _TimelineState extends State<Timeline> {
     );
   }
 
-  /// Label box height and its gap from the axis line.
-  static const _labelH = 54.0, _gap = 18.0;
+  /// Smallest label box, its gap from the axis line, and the largest box a
+  /// tall lane grows its labels to (one timeline on a phone).
+  static const _labelH = 54.0, _gap = 18.0, _labelMaxH = 140.0, _labelMaxW = 220.0;
 
   Widget _buildCanvas(double w, double h, List<({String? name, TimelineFilter filter})> lanes) {
     final laneH = math.max(90.0, h / lanes.length);
@@ -297,6 +298,11 @@ class _TimelineState extends State<Timeline> {
     // bucket's top event above it and the next one below. Lanes too short
     // for that keep one label above an axis near their bottom.
     final twoSided = laneH >= 2 * (_labelH + _gap) + 20;
+    // Labels grow into the room their lane has (taller and, inside their own
+    // bucket, wider), so a single timeline fills the page. Which events show
+    // stays the same: the buckets don't change.
+    final room = twoSided ? laneH / 2 - _gap - 18 - (lanes.length > 1 ? 10 : 0) : laneH - _gap - 40 - (lanes.length > 1 ? 14 : 0);
+    final labelH = room.clamp(_labelH, _labelMaxH).toDouble();
     final axisYs = [
       for (var i = 0; i < lanes.length; i++)
         twoSided ? i * laneH + laneH / 2 + (lanes[i].name == null ? 0 : 8) : i * laneH + laneH - 22,
@@ -311,13 +317,16 @@ class _TimelineState extends State<Timeline> {
       laneNodes.add(nodes);
       final axisY = axisYs[i];
       for (final n in nodes.where((n) => n.tier == NodeTier.label)) {
-        final lw = math.min(_bucketPx - 8, n.bucketRight - n.bucketLeft - 6);
+        final bucketW = n.bucketRight - n.bucketLeft;
+        final lw = labelH > _labelH
+            ? math.min(_labelMaxW, bucketW - 8)
+            : math.min(_bucketPx - 8, bucketW - 6);
         final left = (n.x - lw / 2).clamp(n.bucketLeft + 3, n.bucketRight - lw - 3);
         labels.add(Positioned(
           left: left,
-          top: n.slot == 0 ? axisY - _gap - _labelH : axisY + _gap,
+          top: n.slot == 0 ? axisY - _gap - labelH : axisY + _gap,
           width: lw,
-          child: _NodeLabel(item: n.item, cal: _cal, onTap: () => _open(n.item)),
+          child: _NodeLabel(item: n.item, cal: _cal, height: labelH, onTap: () => _open(n.item)),
         ));
       }
       if (lanes[i].name != null) {
@@ -386,10 +395,13 @@ Color _tierColor(double relevance) => switch (relevanceTier(relevance)) {
     };
 
 class _NodeLabel extends StatelessWidget {
-  const _NodeLabel({required this.item, required this.cal, required this.onTap});
+  const _NodeLabel({required this.item, required this.cal, required this.onTap, this.height = 54});
   final TimelineItem item;
   final AxisCalendar cal;
   final VoidCallback onTap;
+
+  /// Box height: 54 normally, more when the lane has room.
+  final double height;
 
   String get _when {
     if (cal == AxisCalendar.hijri) {
@@ -403,12 +415,17 @@ class _NodeLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final big = height >= 80;
+    final titleSize = big ? 13.5 : 11.5;
+    final metaSize = big ? 11.5 : 10.0;
+    // As many title lines as fit under the date line.
+    final lines = ((height - 10 - metaSize * 1.4 - (big ? 4 : 0)) / (titleSize * 1.25)).floor().clamp(2, 6);
     return GestureDetector(
       key: ValueKey('tl_${item.id}'),
       onTap: onTap,
       child: Container(
-        height: 54,
-        padding: const EdgeInsets.fromLTRB(7, 4, 6, 4),
+        height: height,
+        padding: big ? const EdgeInsets.fromLTRB(9, 6, 8, 4) : const EdgeInsets.fromLTRB(7, 4, 6, 4),
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(6),
@@ -419,12 +436,15 @@ class _NodeLabel extends StatelessWidget {
           Text(_when + (item.placeName == null ? '' : ' · ${item.placeName}'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, color: AppColors.onSurfaceMuted)),
-          Text(item.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, height: 1.2, fontWeight: FontWeight.w600,
-                  color: AppColors.onSurface)),
+              style: TextStyle(fontSize: metaSize, color: AppColors.onSurfaceMuted)),
+          if (big) const SizedBox(height: 4),
+          Flexible(
+            child: Text(item.title,
+                maxLines: lines,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: titleSize, height: 1.2, fontWeight: FontWeight.w600,
+                    color: AppColors.onSurface)),
+          ),
         ]),
       ),
     );

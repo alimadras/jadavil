@@ -75,19 +75,33 @@ function event_payloads(array $rows): array {
         }
     }
 
+    // People readers added: event id => person id => {sources, support, by_admin}.
+    $added = [];
+    foreach ($rows as $r) {
+        $a = json_decode((string)($r['corr_applied'] ?? ''), true);
+        foreach (is_array($a) ? ($a['people'] ?? []) : [] as $p) {
+            $added[(int)$r['id']][(int)($p['person_id'] ?? 0)] = [
+                'sources' => $p['sources'] ?? [], 'support' => $p['support'] ?? 0, 'by_admin' => (bool)($p['by_admin'] ?? false)];
+        }
+    }
     $people = [];
     $ph = jdv_placeholders(count($ids));
     $stmt = db()->prepare(
-        "SELECT ep.event_id, ep.role, p.id, p.name, p.name_ar, p.description, p.wikidata, p.wiki_url
+        "SELECT ep.event_id, ep.role, ep.method, p.id, p.name, p.name_ar, p.description, p.wikidata, p.wiki_url
            FROM jdv_event_people ep JOIN jdv_people p ON p.id = ep.person_id
           WHERE ep.event_id IN ($ph) ORDER BY ep.event_id, ep.ord");
     jdv_bind($stmt, str_repeat('i', count($ids)), $ids);
     foreach (fetch_all($stmt) as $p) {
-        $people[(int)$p['event_id']][] = [
+        $eid = (int)$p['event_id'];
+        $row = [
             'id' => (int)$p['id'], 'name' => $p['name'], 'name_ar' => $p['name_ar'],
             'description' => $p['description'], 'wikidata' => $p['wikidata'],
             'wiki_url' => $p['wiki_url'], 'role' => $p['role'] === '' ? null : $p['role'],
         ];
+        if ($p['method'] === READER_PERSON_METHOD) {
+            $row['added'] = $added[$eid][(int)$p['id']] ?? ['sources' => [], 'support' => 0, 'by_admin' => false];
+        }
+        $people[$eid][] = $row;
     }
 
     $sources = [];

@@ -203,7 +203,12 @@ class _EngagePanelState extends State<EngagePanel> {
       if (!mounted) return;
       final String msg;
       if (r.error != null) {
-        msg = _errors[r.error] ?? 'Not saved (${r.error})';
+        final person = kind == EngageKind.correction && fields['field'] == 'person';
+        msg = person && r.error == 'limit'
+            ? 'You have proposed $kPersonProposalsMax people for this event already.'
+            : person && r.error == 'same_value'
+                ? 'That person is on this event already.'
+                : _errors[r.error] ?? 'Not saved (${r.error})';
       } else if (!r.sent) {
         msg = '$label saved · will send when you are online';
       } else if (r.estimatedPoints > 0) {
@@ -234,7 +239,13 @@ class _EngagePanelState extends State<EngagePanel> {
   Future<void> _correct({CorrectionField? field}) async {
     if (!await _ensureSignedIn() || !mounted) return;
     final f = await showCorrectionSheet(context, event: widget.event, field: field);
-    if (f != null) await _submit(EngageKind.correction, f, f['field'] == 'place' ? 'Place' : 'Correction');
+    if (f != null) {
+      await _submit(EngageKind.correction, f, switch (f['field']) {
+        'place' => 'Place',
+        'person' => 'Person',
+        _ => 'Correction',
+      });
+    }
   }
 
   Future<void> _link() async {
@@ -328,6 +339,12 @@ class _EngagePanelState extends State<EngagePanel> {
                 label: const Text('Add the place'),
                 onPressed: _busy ? null : () => _correct(field: CorrectionField.place),
               ),
+            ActionChip(
+              key: const ValueKey('add_person'),
+              avatar: const Icon(Icons.person_add_alt_outlined, size: 18),
+              label: const Text('Add a person'),
+              onPressed: _busy ? null : () => _correct(field: CorrectionField.person),
+            ),
             ActionChip(
               key: const ValueKey('correct'),
               avatar: const Icon(Icons.edit_note, size: 18),

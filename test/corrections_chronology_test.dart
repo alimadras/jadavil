@@ -56,6 +56,7 @@ void main() {
 
   late List<Map<String, dynamic>> requests;
   late Map<String, Object?> contributions;
+  Map<String, dynamic>? served; // the `event` op answers this instead, when set
 
   http.Response ok(Map<String, Object?> b) => http.Response(jsonEncode({'ok': true, ...b}), 200,
       headers: {'content-type': 'application/json; charset=utf-8'});
@@ -68,6 +69,7 @@ void main() {
     AuthService.instance.resetForTest();
     requests = [];
     contributions = {'items': [], 'more': false, 'totals': {}, 'grants': [], 'grants_total': 0};
+    served = null;
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
       final body = (jsonDecode(req.body) as Map).cast<String, dynamic>();
@@ -80,6 +82,7 @@ void main() {
           return ok({'user': user});
         case 'event':
           final id = body['id'] as int;
+          if (served != null && served!['id'] == id) return ok({'event': served});
           return ok({'event': id == 37 ? corrected : (id == 345 ? placeless : byId(id))});
         case 'myEngagements':
           return ok({'items': []});
@@ -120,6 +123,20 @@ void main() {
                      'events': thread, 'truncated': false});
         case 'vote':
           return ok({'points': 1, 'status': 'verified', 'user': user});
+        case 'places':
+          return ok({
+            'places': [
+              if ((body['q'] as String).toLowerCase().startsWith('rom'))
+                {'id': 900, 'name': 'Rome', 'country': 'Italy', 'region': 'Europe', 'events': 12},
+            ],
+          });
+        case 'people':
+          return ok({
+            'people': [
+              if ((body['q'] as String).toLowerCase().contains('muizz'))
+                {'id': 41, 'name': 'Al-Muizz', 'description': 'Fatimid caliph', 'events': 7},
+            ],
+          });
         case 'engage':
           return ok({
             'results': [
@@ -169,7 +186,14 @@ void main() {
 
   test('a correction reads as one line', () {
     expect(describeCorrection('title', {'title': 'New title'}), 'Title: New title');
-    expect(describeCorrection('place', {'name': 'Cairo', 'country': 'Egypt'}), 'Place: Cairo · Egypt');
+    expect(describeCorrection('place', {'name': 'Cairo', 'country': 'Egypt'}), 'Place: Cairo · Egypt (new)');
+    expect(describeCorrection('place', {'place_id': 4, 'name': 'Cairo', 'country': 'Egypt'}), 'Place: Cairo · Egypt');
+    expect(describeCorrection('person', {'person_id': 9, 'name': 'Al-Muizz'}), 'Add Al-Muizz');
+    expect(describeCorrection('person', {'name': 'Jawhar', 'description': 'general'}), 'Add Jawhar (new) · general');
+    expect(EngagementService.correctionKey({'field': 'person', 'person': {'id': 9}}), 'person:9');
+    expect(EngagementService.correctionKey({'field': 'person', 'person': {'name': ' Jawhar  al-Siqilli '}}),
+        'person:n:jawhar al-siqilli');
+    expect(EngagementService.correctionKey({'field': 'title'}), 'title');
     expect(
         describeCorrection('date', {
           'date': {'calendar': 'hijri', 'year': 362, 'month': 9, 'day': 7, 'precision': 'day'},
@@ -228,7 +252,7 @@ void main() {
     await reveal(tester, find.byKey(const ValueKey('agree_61')));
     expect(find.text('Title: Battle of Trenton (corrected) · Letters'), findsOneWidget);
     expect(find.textContaining('Fatema S. · applied'), findsOneWidget);
-    expect(find.text('Place: Princeton · United States'), findsOneWidget);
+    expect(find.text('Place: Princeton · United States (new)'), findsOneWidget);
     expect(find.text('Same story as: In 1811 (1811)'), findsOneWidget);
     expect(find.byKey(const ValueKey('agree_62')), findsNothing, reason: 'your own link');
     await tester.tap(find.byKey(const ValueKey('agree_61')));
@@ -263,7 +287,7 @@ void main() {
     expect((await DBHelper.instance.mine(37)).keys, contains('37:correction:title'));
   });
 
-  testWidgets('a missing place: Add the place, no source needed', (tester) async {
+  testWidgets('a missing place: Add the place picks one from the search', (tester) async {
     await tall(tester);
     await signIn();
     await tester.pumpWidget(
@@ -273,16 +297,113 @@ void main() {
     await reveal(tester, find.byKey(const ValueKey('add_place')));
     await tester.tap(find.byKey(const ValueKey('add_place')));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey('corr_place')), 'Rome');
-    await tester.enterText(find.byKey(const ValueKey('corr_country')), 'Italy');
+    // Saving with nothing picked asks for a pick.
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick a place from the search, or suggest a new one'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('place_query')), 'Rome');
+    await tester.tap(find.byKey(const ValueKey('place_search')));
+    await tester.pumpAndSettle();
+    expect(requests.lastWhere((r) => r['op'] == 'places')['q'], 'Rome');
+    await tester.tap(find.byKey(const ValueKey('place_pick_900')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('place_picked')), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
     await tester.tap(find.byKey(const ValueKey('corr_save')));
     await tester.pumpAndSettle();
     final sent = (requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
     expect((sent['kind'], sent['field']), ('correction', 'place'));
-    expect(sent['place'], {'name': 'Rome', 'country': 'Italy'});
+    expect(sent['place'], {'id': 900});
     expect(sent.containsKey('source'), isFalse);
     expect(find.text('Place saved · +5 points'), findsOneWidget);
+  });
+
+  testWidgets('a place nobody has entered yet: suggest a new one', (tester) async {
+    await tall(tester);
+    await signIn();
+    await tester.pumpWidget(
+        MaterialApp(theme: buildAppTheme(), home: EventDetailPage(event: HistEvent.fromJson(placeless))));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.byKey(const ValueKey('add_place')));
+    await tester.tap(find.byKey(const ValueKey('add_place')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('place_query')), 'Mahdia');
+    await tester.tap(find.byKey(const ValueKey('place_search')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nothing found in Jadavil.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('place_new')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(find.byKey(const ValueKey('corr_place'))).controller!.text, 'Mahdia',
+        reason: 'the search words carry over');
+    await tester.enterText(find.byKey(const ValueKey('corr_country')), 'Tunisia');
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
+    await tester.pumpAndSettle();
+    final sent = (requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
+    expect(sent['place'], {'name': 'Mahdia', 'country': 'Tunisia'});
+  });
+
+  testWidgets('add a person: pick from the search, or suggest someone new', (tester) async {
+    await tall(tester);
+    await signIn();
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: EventDetailPage(event: HistEvent.fromJson(base))));
+    await tester.pumpAndSettle();
+    await reveal(tester, find.byKey(const ValueKey('add_person')));
+    await tester.tap(find.byKey(const ValueKey('add_person')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add a person'), findsWidgets);
+    await tester.enterText(find.byKey(const ValueKey('person_query')), 'muizz');
+    await tester.tap(find.byKey(const ValueKey('person_search')));
+    await tester.pumpAndSettle();
+    expect(find.text('Fatimid caliph · 7 events'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('person_pick_41')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
+    await tester.pumpAndSettle();
+    var sent = (requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
+    expect((sent['kind'], sent['field'], sent['person']), ('correction', 'person', {'id': 41}));
+    expect(sent.containsKey('source'), isFalse, reason: 'a source is optional');
+    expect(find.text('Person saved · +5 points'), findsOneWidget);
+
+    // Someone not in Jadavil yet.
+    await reveal(tester, find.byKey(const ValueKey('add_person')));
+    await tester.tap(find.byKey(const ValueKey('add_person')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('person_query')), 'Jawhar');
+    await tester.tap(find.byKey(const ValueKey('person_search')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('person_new')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('corr_person')), 'Jawhar al-Siqilli');
+    await tester.enterText(find.byKey(const ValueKey('corr_person_desc')), 'Fatimid general');
+    await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
+    await tester.tap(find.byKey(const ValueKey('corr_save')));
+    await tester.pumpAndSettle();
+    sent = (requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
+    expect(sent['person'], {'name': 'Jawhar al-Siqilli', 'description': 'Fatimid general'});
+    // One local row per person.
+    expect((await DBHelper.instance.mine(37)).keys,
+        containsAll(['37:correction:person:41', '37:correction:person:n:jawhar al-siqilli']));
+  });
+
+  testWidgets('people readers added say so', (tester) async {
+    await tall(tester);
+    final withAdded = {
+      ...base,
+      'people': [
+        {'id': 41, 'name': 'Al-Muizz', 'description': 'Fatimid caliph',
+         'added': {'sources': [{'title': 'Itti\'az'}], 'support': 3.4, 'by_admin': false}},
+      ],
+    };
+    served = withAdded;
+    final e = HistEvent.fromJson(withAdded);
+    expect(e.people.single.added!.support, 3.4);
+    expect(HistEvent.fromJson(jsonDecode(jsonEncode(e.toJson())) as Map<String, dynamic>).people.single.added, isNotNull);
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: EventDetailPage(event: e)));
+    await tester.pumpAndSettle();
+    expect(find.text('Fatimid caliph · added by readers · source: Itti\'az'), findsOneWidget);
   });
 
   testWidgets('My contributions shows the editors\' points for contributed data', (tester) async {

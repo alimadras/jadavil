@@ -1,5 +1,5 @@
 <?php
-// Readers' corrections (title, date, place) and the editors' decisions on
+// Readers' corrections (title, date, place, people) and the editors' decisions on
 // them. Deploy to horizons/admin/_jadavil_corrections.php.
 //
 // A reader proposes a corrected value (engagement kind 'correction', one
@@ -13,12 +13,20 @@
 // proposal (applied whatever its support) or reject it (never counts).
 // When nothing passes any more, the original comes back.
 //
+// Places and people are picked from those already in Jadavil (by id) or
+// suggested new (by name). A person is ADDED (one proposal per person, many
+// can pass); every other field has one value per reader.
+//
 // Everything is recomputed for the one event touched, from jdv_apply_rules.
 
 declare(strict_types=1);
 
-const CORRECTION_FIELDS = ['title', 'date', 'place'];
-const CORRECTION_TEXT_MAX = ['title' => 255, 'place' => 255, 'country' => 128];
+const CORRECTION_FIELDS = ['title', 'date', 'place', 'person'];
+const CORRECTION_TEXT_MAX = ['title' => 255, 'place' => 255, 'country' => 128, 'person' => 255, 'description' => 500];
+// People one reader may propose for one event.
+const PERSON_PROPOSALS_MAX = 10;
+// jdv_event_people.method of a person readers added (only those are taken away again).
+const READER_PERSON_METHOD = 'reader';
 const DECISIONS = ['accept', 'reject'];
 
 // The event columns a correction can change (and that `original` keeps).
@@ -43,7 +51,7 @@ function jdv_correction_columns(int $eventId): ?array {
  * Validate one correction item. Returns [ukey, fields for
  * jdv_upsert_engagement]. The value must differ from what the event shows.
  */
-function jdv_clean_correction(array $it, array $ev): array {
+function jdv_clean_correction(array $it, array $ev, ?array $user = null): array {
     $field = $it['field'] ?? null;
     if (!in_array($field, CORRECTION_FIELDS, true)) throw new EngageError('field:field');
     $cur = jdv_correction_columns((int)$ev['id']);
@@ -72,34 +80,106 @@ function jdv_clean_correction(array $it, array $ev): array {
             $key = 'd:' . $jdn . ':' . $date['precision'];
             $src = jdv_clean_source($it['source'] ?? null, true);
             break;
-        default:  // place
-            $p = $it['place'] ?? null;
-            if (!is_array($p)) throw new EngageError('field:place');
-            $name = jdv_clean_text($p['name'] ?? null, 'place.name', true, CORRECTION_TEXT_MAX['place']);
-            $country = jdv_clean_text($p['country'] ?? null, 'place.country', false, CORRECTION_TEXT_MAX['country']);
-            $area = jdv_clean_text($p['area'] ?? null, 'place.area', false, CORRECTION_TEXT_MAX['place']);
-            $info = jdv_country_info($country) ?? ($country === null ? jdv_country_info($name) : null);
-            if ($info !== null && $country !== null) $country = $info[0];
-            $value = array_filter(['name' => $name, 'country' => $country, 'area' => $area,
-                                   'region' => $info[1] ?? null], function ($v) { return $v !== null; });
-            if ($cur['place_id'] !== null) {
-                $pl = db()->prepare("SELECT name, country FROM jdv_places WHERE id = ?");
-                $pid = (int)$cur['place_id'];
-                $pl->bind_param('i', $pid);
-                $now = fetch_one($pl);
-                if ($now !== null && jdv_norm_key($now['name']) === jdv_norm_key($name)
-                    && jdv_norm_key((string)$now['country']) === jdv_norm_key((string)$country)) {
-                    throw new EngageError('same_value');
-                }
-            }
-            $key = 'p:' . sha1(jdv_norm_key($name) . '|' . jdv_norm_key((string)$country));
+        case 'place':
+            [$value, $key] = jdv_clean_place_value($it['place'] ?? null, $cur, $user);
             // Adding a missing place needs no book: readers often just know it.
             $src = jdv_clean_source($it['source'] ?? null, false);
             break;
+        default:  // person
+            [$value, $key, $ukey] = jdv_clean_person_value($it['person'] ?? null, (int)$ev['id'], $user);
+            $src = jdv_clean_source($it['source'] ?? null, false);
+            break;
+    }
+    if ($field === 'person') {
+        $uid = (int)($user['id'] ?? 0);
+        $n = db()->prepare("SELECT COUNT(*) AS n FROM jdv_engagements
+                             WHERE user_id = ? AND event_id = ? AND kind = 'correction'
+                               AND ukey LIKE 'person:%' AND ukey <> ?");
+        $eid = (int)$ev['id'];
+        $n->bind_param('iis', $uid, $eid, $ukey);
+        if ((int)(fetch_one($n)['n'] ?? 0) >= PERSON_PROPOSALS_MAX) throw new EngageError('limit');
     }
     $f['extra'] = array_filter(['field' => $field, 'key' => $key, 'value' => $value, 'source' => $src],
         function ($v) { return $v !== null; });
-    return [$field, $f];
+    return [$field === 'person' ? $ukey : $field, $f];
+}
+
+/**
+ * A place: {id} of one in Jadavil, or a new {name, country?, area?}. A new
+ * one with the name and country of a place readers can see is that place.
+ * Returns [value, group key].
+ */
+function jdv_clean_place_value($p, array $cur, ?array $user): array {
+    if (!is_array($p)) throw new EngageError('field:place');
+    if (isset($p['id'])) {
+        if (!is_int($p['id']) && !ctype_digit((string)$p['id'])) throw new EngageError('field:place.id');
+        $row = jdv_visible_place((int)$p['id'], null, null, $user);
+        if ($row === null) throw new EngageError('field:place.id');
+    } else {
+        $name = jdv_clean_text($p['name'] ?? null, 'place.name', true, CORRECTION_TEXT_MAX['place']);
+        $name = preg_replace('/\s+/u', ' ', $name);
+        $country = jdv_clean_text($p['country'] ?? null, 'place.country', false, CORRECTION_TEXT_MAX['country']);
+        $area = jdv_clean_text($p['area'] ?? null, 'place.area', false, CORRECTION_TEXT_MAX['place']);
+        $info = jdv_country_info($country) ?? ($country === null ? jdv_country_info($name) : null);
+        if ($info !== null && $country !== null) $country = $info[0];
+        $row = jdv_visible_place(null, $name, $country, $user);
+        if ($row === null) {
+            if ($cur['place_id'] !== null && jdv_same_place((int)$cur['place_id'], $name, $country)) {
+                throw new EngageError('same_value');
+            }
+            $value = array_filter(['name' => $name, 'country' => $country, 'area' => $area,
+                                   'region' => $info[1] ?? null], function ($v) { return $v !== null; });
+            return [$value, 'p:' . sha1(jdv_norm_key($name) . '|' . jdv_norm_key((string)$country))];
+        }
+    }
+    $pid = (int)$row['id'];
+    if ($cur['place_id'] !== null && (int)$cur['place_id'] === $pid) throw new EngageError('same_value');
+    $value = array_filter(['place_id' => $pid, 'name' => $row['name'], 'country' => $row['country'],
+                           'area' => $row['area'], 'region' => $row['region']], function ($v) { return $v !== null; });
+    return [$value, 'pl:' . $pid];
+}
+
+function jdv_same_place(int $placeId, string $name, ?string $country): bool {
+    $pl = db()->prepare("SELECT name, country FROM jdv_places WHERE id = ?");
+    $pl->bind_param('i', $placeId);
+    $now = fetch_one($pl);
+    return $now !== null && jdv_norm_key($now['name']) === jdv_norm_key($name)
+        && jdv_norm_key((string)$now['country']) === jdv_norm_key((string)$country);
+}
+
+/**
+ * A person to add: {id} of one in Jadavil, or a new {name, description?}. A
+ * new name readers can already see is that person. Returns [value, group
+ * key, ukey]. The ukey follows what the reader picked (`person:<id>`,
+ * `person:n:<name>`), which the app can compute too.
+ */
+function jdv_clean_person_value($p, int $eventId, ?array $user): array {
+    if (!is_array($p)) throw new EngageError('field:person');
+    if (isset($p['id'])) {
+        if (!is_int($p['id']) && !ctype_digit((string)$p['id'])) throw new EngageError('field:person.id');
+        $row = jdv_visible_person((int)$p['id'], null, $user);
+        if ($row === null) throw new EngageError('field:person.id');
+        $ukey = 'person:' . (int)$row['id'];
+        $desc = null;
+    } else {
+        $name = jdv_clean_text($p['name'] ?? null, 'person.name', true, CORRECTION_TEXT_MAX['person']);
+        $name = preg_replace('/\s+/u', ' ', $name);
+        if (mb_strlen($name, 'UTF-8') < 2) throw new EngageError('field:person.name');
+        $desc = jdv_clean_text($p['description'] ?? null, 'person.description', false, CORRECTION_TEXT_MAX['description']);
+        $row = jdv_visible_person(null, $name, $user);
+        $ukey = 'person:n:' . mb_substr(jdv_norm_key($name), 0, 55, 'UTF-8');
+    }
+    if ($row !== null) {
+        $pid = (int)$row['id'];
+        $on = db()->prepare("SELECT 1 FROM jdv_event_people WHERE event_id = ? AND person_id = ?");
+        $on->bind_param('ii', $eventId, $pid);
+        if (fetch_one($on) !== null) throw new EngageError('same_value');
+        $value = array_filter(['person_id' => $pid, 'name' => $row['name'], 'description' => $row['description']],
+            function ($v) { return $v !== null; });
+        return [$value, 'h:' . $pid, $ukey];
+    }
+    $value = array_filter(['name' => $name, 'description' => $desc], function ($v) { return $v !== null; });
+    return [$value, 'hn:' . sha1(jdv_norm_key($name)), $ukey];
 }
 
 /** Decisions on these engagement ids: id => ['decision', 'decided_at']. */
@@ -190,6 +270,16 @@ function jdv_chosen_corrections(array $groups): array {
     $min = JDV_RULES['correction']['min_weight'];
     $chosen = [];
     foreach ($groups as $field => $byKey) {
+        if ($field === 'person') {
+            // People are added, not replaced: every one that passes (or an editor accepted).
+            $pass = [];
+            foreach ($byKey as $g) {
+                if ($g['accepted_at'] !== null || $g['support'] >= $min) $pass[] = $g;
+            }
+            usort($pass, function ($a, $b) { return $a['first_id'] <=> $b['first_id']; });
+            if ($pass !== []) $chosen['person'] = $pass;
+            continue;
+        }
         $best = null;
         foreach ($byKey as $g) {
             if ($g['accepted_at'] !== null) {
@@ -224,6 +314,7 @@ function jdv_date_columns(array $value): array {
 
 /** The shared jdv_places row for a corrected place (deduped like every place). */
 function jdv_correction_place_id(array $v): int {
+    if (isset($v['place_id'])) return (int)$v['place_id'];
     return jdv_place_id([
         'place_name' => $v['name'], 'place_country' => $v['country'] ?? null, 'place_area' => $v['area'] ?? null,
         'place_region' => $v['region'] ?? null, 'place_lat' => null, 'place_lng' => null,
@@ -249,9 +340,13 @@ function jdv_apply_corrections(int $eventId): bool {
     $prevApplied = $state === null ? [] : (json_decode((string)$state['applied'], true) ?: []);
 
     $chosen = jdv_chosen_corrections(jdv_correction_groups($eventId));
+    [$people, $peopleChanged] = jdv_apply_people($eventId, $chosen['person'] ?? [], $prevApplied['people'] ?? []);
+    unset($chosen['person']);
+    if ($peopleChanged) jdv_bump_event($eventId);
     if ($chosen === [] && $original === null) {
-        if ($prevApplied !== []) jdv_write_corrections($eventId, null, null);
-        return $prevApplied !== [];
+        $applied = $people === [] ? null : ['people' => $people];
+        if ($applied !== null || $prevApplied !== []) jdv_write_corrections($eventId, null, $applied);
+        return $peopleChanged || jdv_json($applied ?? []) !== jdv_json($prevApplied);
     }
     if (!is_array($original)) {
         $original = [];
@@ -303,12 +398,74 @@ function jdv_apply_corrections(int $eventId): bool {
         $up->execute();
         $up->close();
     }
+    if ($people !== []) $applied['people'] = $people;
     if ($chosen === []) {
-        jdv_write_corrections($eventId, null, null);  // back to the original: forget it
+        // Back to the original: forget it (people readers added stay recorded).
+        jdv_write_corrections($eventId, null, $people === [] ? null : ['people' => $people]);
     } else {
         jdv_write_corrections($eventId, $original, $applied);
     }
-    return $sets !== [] || jdv_json($applied) !== jdv_json($prevApplied);
+    return $sets !== [] || $peopleChanged || jdv_json($applied) !== jdv_json($prevApplied);
+}
+
+function jdv_bump_event(int $eventId): void {
+    $up = db()->prepare("UPDATE jdv_events SET updated_at = CURRENT_TIMESTAMP(3) WHERE id = ?");
+    $up->bind_param('i', $eventId);
+    $up->execute();
+    $up->close();
+}
+
+/**
+ * Put the people that passed on the event (jdv_event_people, method
+ * 'reader') and take away the ones readers added that no longer pass.
+ * People already on the event from the seed are never touched. Returns
+ * [applied list, whether the event's people changed].
+ */
+function jdv_apply_people(int $eventId, array $groups, array $prev): array {
+    $applied = [];
+    $keep = [];
+    $changed = false;
+    foreach ($groups as $g) {
+        $v = $g['value'];
+        $pid = null;
+        foreach ($prev as $p) {
+            if (($p['key'] ?? null) === $g['key'] && isset($p['person_id'])) $pid = (int)$p['person_id'];
+        }
+        if ($pid === null) {
+            $pid = isset($v['person_id']) ? (int)$v['person_id']
+                : jdv_person_id(['name' => $v['name'], 'description' => $v['description'] ?? null]);
+        }
+        if ($pid === null) continue;
+        $keep[$pid] = true;
+        $on = db()->prepare("SELECT 1 FROM jdv_event_people WHERE event_id = ? AND person_id = ?");
+        $on->bind_param('ii', $eventId, $pid);
+        if (fetch_one($on) === null) {
+            $ins = db()->prepare("INSERT IGNORE INTO jdv_event_people (event_id, person_id, role, ord, confidence, method)
+                                  VALUES (?, ?, '', 1000, NULL, ?)");
+            $m = READER_PERSON_METHOD;
+            $ins->bind_param('iis', $eventId, $pid, $m);
+            $ins->execute();
+            $changed = $changed || $ins->affected_rows > 0;
+            $ins->close();
+        }
+        $applied[] = ['key' => $g['key'], 'person_id' => $pid, 'sources' => array_slice($g['sources'], 0, 5),
+                      'support' => $g['support'], 'by_admin' => $g['accepted_at'] !== null];
+        foreach ($g['proposers'] ?? [] as $uid => $engId) {
+            jdv_award((int)$uid, 'correction', $eventId, (int)$engId, 'applied',
+                      JDV_RULES['correction']['applied_bonus'], false);
+        }
+    }
+    foreach ($prev as $p) {
+        $pid = (int)($p['person_id'] ?? 0);
+        if ($pid === 0 || isset($keep[$pid])) continue;
+        $del = db()->prepare("DELETE FROM jdv_event_people WHERE event_id = ? AND person_id = ? AND method = ?");
+        $m = READER_PERSON_METHOD;
+        $del->bind_param('iis', $eventId, $pid, $m);
+        $del->execute();
+        $changed = $changed || $del->affected_rows > 0;
+        $del->close();
+    }
+    return [$applied, $changed];
 }
 
 function jdv_write_corrections(int $eventId, ?array $original, ?array $applied): void {
@@ -327,7 +484,8 @@ function jdv_write_corrections(int $eventId, ?array $original, ?array $applied):
  * says now is the new original, and readers' corrections apply on top.
  */
 function jdv_corrections_after_promote(int $eventId): void {
-    $stmt = db()->prepare("SELECT 1 FROM jdv_event_corrections WHERE event_id = ? AND original IS NOT NULL");
+    $stmt = db()->prepare("SELECT 1 FROM jdv_event_corrections
+                            WHERE event_id = ? AND (original IS NOT NULL OR applied IS NOT NULL)");
     $stmt->bind_param('i', $eventId);
     if (fetch_one($stmt) === null) return;
     jdv_write_corrections($eventId, null, null);
@@ -344,6 +502,7 @@ function jdv_corrections_payload(?string $originalJson, ?string $appliedJson, ar
     $orig = json_decode((string)$originalJson, true) ?: [];
     $out = [];
     foreach ($applied as $field => $a) {
+        if ($field === 'people') continue;  // shown on the people themselves (`added`)
         $o = null;
         if ($field === 'title') {
             $o = $orig['title'] ?? null;
@@ -411,7 +570,9 @@ function jdv_correction_proposals(int $eventId, int $uid, array $rows): array {
             'my_vote' => $r['my_vote'] === null ? null : (int)$r['my_vote'] === 1,
             'support' => $g === null ? 0.0 : $g['support'],
             'needed' => JDV_RULES['correction']['min_weight'],
-            'applied' => $g !== null && isset($chosen[$field]) && $chosen[$field]['key'] === $g['key'],
+            'applied' => $g !== null && isset($chosen[$field]) && ($field === 'person'
+                ? in_array($g['key'], array_column($chosen['person'], 'key'), true)
+                : $chosen[$field]['key'] === $g['key']),
             'decision' => $decisions[$id]['decision'] ?? null,
             'created_at' => $r['created_at'],
         ];
@@ -495,8 +656,13 @@ function jdv_admin_corrections(string $view, int $offset): array {
 /** A proposal's value as one line of text (admin pages, My contributions). */
 function jdv_correction_text(?string $field, array $value): string {
     if ($field === 'title') return (string)($value['title'] ?? '');
+    if ($field === 'person') {
+        return 'add ' . ($value['name'] ?? '?') . (isset($value['person_id']) ? '' : ' (new)')
+            . (isset($value['description']) ? ' — ' . $value['description'] : '');
+    }
     if ($field === 'place') {
-        return implode(', ', array_filter([$value['name'] ?? null, $value['area'] ?? null, $value['country'] ?? null]));
+        return implode(', ', array_filter([$value['name'] ?? null, $value['area'] ?? null, $value['country'] ?? null]))
+            . (isset($value['place_id']) || !isset($value['name']) ? '' : ' (new)');
     }
     $d = $value['date'] ?? [];
     $y = $d['year'] ?? null;

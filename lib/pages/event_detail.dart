@@ -203,7 +203,17 @@ class _EventDetailPageState extends State<EventDetailPage> {
                   onTap: () => _searchFor(context, SearchQuery(person: p.name)),
                   leading: const Icon(Icons.person_outline),
                   title: Text(p.name),
-                  subtitle: p.description == null ? null : Text(p.description!),
+                  subtitle: p.description == null && p.added == null
+                      ? null
+                      : Text(
+                          [
+                            if (p.description != null) p.description!,
+                            if (p.added != null) 'added by ${_by(p.added!)}',
+                            if (p.added != null)
+                              ...p.added!.sources.map((s) => s['title']).whereType<String>().map((t) => 'source: $t'),
+                          ].join(' · '),
+                          key: p.added == null ? null : ValueKey('added_person_${p.id}'),
+                        ),
                   trailing: p.wikiUrl == null
                       ? null
                       : IconButton(

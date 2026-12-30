@@ -22,6 +22,7 @@ require_once __DIR__ . '/_jadavil_engage.php';
 require_once __DIR__ . '/_jadavil_rules.php';
 require_once __DIR__ . '/_jadavil_corrections.php';
 require_once __DIR__ . '/_jadavil_chronology.php';
+require_once __DIR__ . '/_jadavil_lookup.php';
 require_once __DIR__ . '/_jadavil_candidates.php';
 require_once __DIR__ . '/_jadavil_submit.php';
 require_once __DIR__ . '/_jadavil_support.php';

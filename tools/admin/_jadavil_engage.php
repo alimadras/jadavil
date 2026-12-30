@@ -328,7 +328,7 @@ function jdv_engage_one(array $user, array $it): array {
             $f['body'] = jdv_clean_text($it['text'] ?? null, 'text', true, TEXT_MAX['comment']);
             break;
         case 'correction':
-            [$ukey, $f] = jdv_clean_correction($it, $ev);
+            [$ukey, $f] = jdv_clean_correction($it, $ev, $user);
             break;
         case 'link':
             [$ukey, $f] = jdv_clean_link($it, $ev, $user);
@@ -423,6 +423,8 @@ function jdv_engagement_public(array $r, bool $mine): array {
         case 'witness': $e['testimony'] = $r['body']; break;
         case 'correction':
             $e['field'] = $extra['field'] ?? null;
+            // person:<id> | person:n:<name>; the app keys its local row by it.
+            if (($extra['field'] ?? null) === 'person') $e['ukey'] = $r['ukey'] ?? null;
             $v = $extra['value'] ?? [];
             unset($v['jdn']);
             $e['value'] = $v;

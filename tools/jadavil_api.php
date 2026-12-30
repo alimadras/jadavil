@@ -177,6 +177,7 @@ require_once __DIR__ . '/admin/_jadavil_leaderboard.php';
 require_once __DIR__ . '/admin/_jadavil_rules.php';
 require_once __DIR__ . '/admin/_jadavil_corrections.php';
 require_once __DIR__ . '/admin/_jadavil_chronology.php';
+require_once __DIR__ . '/admin/_jadavil_lookup.php';
 require_once __DIR__ . '/admin/_jadavil_timeline.php';
 require_once __DIR__ . '/admin/_jadavil_submit.php';
 require_once __DIR__ . '/admin/_jadavil_support.php';
@@ -508,6 +509,15 @@ try {
         $q['sections'] = in_enum_list($body, 'sections', ['general', 'fatimid']);
         $q['limit'] = in_int($body, 'limit', 1, SEARCH_LIMIT_MAX, 50);
         ok(events_search($q, current_user_row()));
+    }
+
+    case 'people':
+    case 'places': {
+        $q = jdv_search_text($body, 'q');
+        if ($q === null) fail(400, 'field:q');
+        $limit = in_int($body, 'limit', 1, LOOKUP_LIMIT_MAX, 10);
+        ok($op === 'people' ? jdv_search_people($q, $limit, current_user_row())
+                            : jdv_search_places($q, $limit, current_user_row()));
     }
 
     case 'placeFacets':

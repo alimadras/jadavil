@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:jadavil/calendar/date_format.dart';
 import 'package:jadavil/data/point_rules.dart';
 import 'package:jadavil/models/event.dart';
+import 'package:jadavil/services/lookup_service.dart';
 import 'package:jadavil/services/search_service.dart';
 import 'package:jadavil/theme.dart';
 
@@ -146,10 +147,26 @@ class _CorrectionFormState extends State<_CorrectionForm> {
   late int _month = widget.event.date.month;
   late final _day = TextEditingController(text: '${widget.event.date.day}');
 
-  // place
-  late final _placeName = TextEditingController(text: widget.event.place?.name ?? '');
-  late final _country = TextEditingController(text: widget.event.place?.country ?? '');
-  late final _area = TextEditingController(text: widget.event.place?.area ?? '');
+  // place: picked from the search, or suggested new
+  final _placeName = TextEditingController();
+  final _country = TextEditingController();
+  final _area = TextEditingController();
+  final _placeQuery = TextEditingController();
+  List<PlaceHit>? _placeHits;
+  PlaceHit? _placePick;
+  bool _placeNew = false;
+
+  // person: the same
+  final _personQuery = TextEditingController();
+  final _personName = TextEditingController();
+  final _personDesc = TextEditingController();
+  List<PersonHit>? _personHits;
+  PersonHit? _personPick;
+  bool _personNew = false;
+
+  bool _searching = false;
+  String? _searchError; // the search failed (offline)
+  String? _pickError; // saved without a pick
 
   final _srcTitle = TextEditingController(), _srcUrl = TextEditingController();
   final _note = TextEditingController();
@@ -170,9 +187,138 @@ class _CorrectionFormState extends State<_CorrectionForm> {
         CorrectionField.title => 'Propose a better title. When enough readers agree, the event shows it.',
         CorrectionField.date => 'If a source puts this on another date, give the date and the source.',
         CorrectionField.place => _addingPlace
-            ? 'Where did this happen? When enough readers agree, the event gets this place.'
-            : 'Where did this really happen? When enough readers agree, the event moves there.',
+            ? 'Where did this happen? Find the place, or suggest it if it is not in Jadavil yet. '
+                'When enough readers agree, the event gets this place.'
+            : 'Where did this really happen? Find the place, or suggest it if it is not in Jadavil yet. '
+                'When enough readers agree, the event moves there.',
+        CorrectionField.person => 'Who took part? Find the person, or suggest them if they are not in Jadavil yet. '
+            'When enough readers agree, they are added to the event.',
       };
+
+  Future<void> _lookup() async {
+    final person = _field == CorrectionField.person;
+    final q = (person ? _personQuery : _placeQuery).text.trim();
+    if (q.isEmpty) return;
+    setState(() {
+      _searching = true;
+      _searchError = null;
+    });
+    try {
+      if (person) {
+        final hits = await LookupService.instance.people(q);
+        final on = {for (final p in widget.event.people) p.id};
+        if (mounted) setState(() => _personHits = [for (final h in hits) if (!on.contains(h.id)) h]);
+      } else {
+        final hits = await LookupService.instance.places(q);
+        if (mounted) setState(() => _placeHits = [for (final h in hits) if (h.id != widget.event.place?.id) h]);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _searchError = 'Search needs a connection. You can still suggest a new one.');
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  /// Search box, results to pick from, and *suggest a new one*. [prefix]
+  /// keys the widgets: `<prefix>_query`, `_search`, `_pick_<id>`, `_new`.
+  List<Widget> _picker<T>({
+    required String prefix,
+    required String hint,
+    required TextEditingController query,
+    required List<T>? hits,
+    required T? picked,
+    required bool suggesting,
+    required int Function(T) id,
+    required String Function(T) title,
+    required String? Function(T) subtitle,
+    required ValueChanged<T?> onPick,
+    required ValueChanged<bool> onSuggest,
+    required String newLabel,
+    required List<Widget> newFields,
+  }) {
+    if (picked != null) {
+      return [
+        Card(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          child: ListTile(
+            key: ValueKey('${prefix}_picked'),
+            leading: const Icon(Icons.check_circle, color: AppColors.accent),
+            title: Text(title(picked)),
+            subtitle: subtitle(picked) == null ? null : Text(subtitle(picked)!),
+            trailing: TextButton(onPressed: () => onPick(null), child: const Text('Change')),
+          ),
+        ),
+      ];
+    }
+    if (suggesting) {
+      return [
+        ...newFields,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => onSuggest(false),
+            icon: const Icon(Icons.search, size: 18),
+            label: const Text('Search again'),
+          ),
+        ),
+      ];
+    }
+    return [
+      Row(children: [
+        Expanded(
+          child: TextField(
+            key: ValueKey('${prefix}_query'),
+            controller: query,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(labelText: hint),
+            onSubmitted: (_) => _lookup(),
+          ),
+        ),
+        IconButton(
+          key: ValueKey('${prefix}_search'),
+          tooltip: 'Search',
+          onPressed: _searching ? null : _lookup,
+          icon: _searching
+              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.search),
+        ),
+      ]),
+      if (_searchError != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(_searchError!, style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12.5)),
+        ),
+      if (hits != null && hits.isEmpty)
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text('Nothing found in Jadavil.', style: TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12.5)),
+        ),
+      for (final h in hits ?? <T>[])
+        ListTile(
+          key: ValueKey('${prefix}_pick_${id(h)}'),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.add_circle_outline, color: AppColors.primary),
+          title: Text(title(h)),
+          subtitle: subtitle(h) == null ? null : Text(subtitle(h)!, maxLines: 2, overflow: TextOverflow.ellipsis),
+          onTap: () => onPick(h),
+        ),
+      if (_pickError != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(_pickError!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12.5)),
+        ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: ValueKey('${prefix}_new'),
+          onPressed: () => onSuggest(true),
+          icon: const Icon(Icons.add, size: 18),
+          label: Text(newLabel),
+        ),
+      ),
+    ];
+  }
 
   Map<String, Object?> _value() {
     switch (_field) {
@@ -191,6 +337,7 @@ class _CorrectionFormState extends State<_CorrectionForm> {
           },
         };
       case CorrectionField.place:
+        if (_placePick != null) return {'place': {'id': _placePick!.id}};
         return {
           'place': {
             'name': _placeName.text.trim(),
@@ -198,8 +345,23 @@ class _CorrectionFormState extends State<_CorrectionForm> {
             if (_trimOrNull(_area.text) != null) 'area': _area.text.trim(),
           },
         };
+      case CorrectionField.person:
+        if (_personPick != null) return {'person': {'id': _personPick!.id}};
+        return {
+          'person': {
+            'name': _personName.text.trim(),
+            if (_trimOrNull(_personDesc.text) != null) 'description': _personDesc.text.trim(),
+          },
+        };
     }
   }
+
+  /// Place or person: one was picked or a new one is being suggested.
+  bool get _picked => switch (_field) {
+        CorrectionField.place => _placePick != null || _placeNew,
+        CorrectionField.person => _personPick != null || _personNew,
+        _ => true,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -207,16 +369,28 @@ class _CorrectionFormState extends State<_CorrectionForm> {
     return Form(
       key: _form,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _SheetTitle(_field == CorrectionField.place && _addingPlace ? 'Add the place' : 'Suggest a correction', _subtitle),
+        _SheetTitle(
+            switch (_field) {
+              CorrectionField.place when _addingPlace => 'Add the place',
+              CorrectionField.person => 'Add a person',
+              _ => 'Suggest a correction',
+            },
+            _subtitle),
         SegmentedButton<CorrectionField>(
           key: const ValueKey('correction_field'),
           segments: [
             const ButtonSegment(value: CorrectionField.title, label: Text('Title')),
             ButtonSegment(value: CorrectionField.date, label: const Text('Date'), enabled: _dated),
             const ButtonSegment(value: CorrectionField.place, label: Text('Place')),
+            const ButtonSegment(value: CorrectionField.person, label: Text('Person')),
           ],
+          showSelectedIcon: false,
           selected: {_field},
-          onSelectionChanged: (s) => setState(() => _field = s.first),
+          onSelectionChanged: (s) => setState(() {
+            _field = s.first;
+            _pickError = null;
+            _searchError = null;
+          }),
         ),
         const SizedBox(height: 10),
         if (_field == CorrectionField.title) ...[
@@ -243,26 +417,104 @@ class _CorrectionFormState extends State<_CorrectionForm> {
         if (_field == CorrectionField.place) ...[
           if (!_addingPlace)
             Text('Now: ${e.place!.label}', style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12.5)),
-          TextFormField(
-            key: const ValueKey('corr_place'),
-            controller: _placeName,
-            maxLength: 255,
-            decoration: const InputDecoration(labelText: 'Place (city, town, site)'),
-            validator: (v) => (v ?? '').trim().isEmpty ? 'Name the place' : null,
-          ),
-          TextFormField(
-            key: const ValueKey('corr_country'),
-            controller: _country,
-            maxLength: 128,
-            decoration: const InputDecoration(labelText: 'Country (today\'s name)'),
-          ),
-          TextFormField(
-            controller: _area,
-            maxLength: 255,
-            decoration: const InputDecoration(labelText: 'Province or area (optional)'),
+          ..._picker<PlaceHit>(
+            prefix: 'place',
+            hint: 'Find the place (city, town, site)',
+            query: _placeQuery,
+            hits: _placeHits,
+            picked: _placePick,
+            suggesting: _placeNew,
+            id: (h) => h.id,
+            title: (h) => h.label,
+            subtitle: (h) => h.events == 1 ? '1 event' : '${h.events} events',
+            onPick: (h) => setState(() {
+              _placePick = h;
+              _pickError = null;
+            }),
+            onSuggest: (on) => setState(() {
+              _placeNew = on;
+              _pickError = null;
+              if (on && _placeName.text.isEmpty) _placeName.text = _placeQuery.text.trim();
+            }),
+            newLabel: 'Not in the list? Suggest a new place',
+            newFields: [
+              TextFormField(
+                key: const ValueKey('corr_place'),
+                controller: _placeName,
+                maxLength: 255,
+                decoration: const InputDecoration(labelText: 'Place (city, town, site)'),
+                validator: (v) => (v ?? '').trim().isEmpty ? 'Name the place' : null,
+              ),
+              TextFormField(
+                key: const ValueKey('corr_country'),
+                controller: _country,
+                maxLength: 128,
+                decoration: const InputDecoration(labelText: 'Country (today\'s name)'),
+              ),
+              TextFormField(
+                controller: _area,
+                maxLength: 255,
+                decoration: const InputDecoration(labelText: 'Province or area (optional)'),
+              ),
+            ],
           ),
         ],
-        _SourceFields(title: _srcTitle, url: _srcUrl, required: _field != CorrectionField.place),
+        if (_field == CorrectionField.person) ...[
+          if (e.people.isNotEmpty)
+            Text('On the event: ${e.people.map((p) => p.name).join(', ')}',
+                style: const TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12.5)),
+          ..._picker<PersonHit>(
+            prefix: 'person',
+            hint: 'Find the person',
+            query: _personQuery,
+            hits: _personHits,
+            picked: _personPick,
+            suggesting: _personNew,
+            id: (h) => h.id,
+            title: (h) => h.name,
+            subtitle: (h) => [
+              if (h.description != null && h.description!.isNotEmpty) h.description!,
+              h.events == 1 ? '1 event' : '${h.events} events',
+            ].join(' · '),
+            onPick: (h) => setState(() {
+              _personPick = h;
+              _pickError = null;
+            }),
+            onSuggest: (on) => setState(() {
+              _personNew = on;
+              _pickError = null;
+              if (on && _personName.text.isEmpty) _personName.text = _personQuery.text.trim();
+            }),
+            newLabel: 'Not in the list? Suggest someone new',
+            newFields: [
+              TextFormField(
+                key: const ValueKey('corr_person'),
+                controller: _personName,
+                maxLength: 255,
+                decoration: const InputDecoration(labelText: 'Name'),
+                validator: (v) {
+                  final t = (v ?? '').trim();
+                  if (t.length < 2) return 'Write the name';
+                  final k = t.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+                  if (e.people.any((p) => p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ') == k)) {
+                    return 'Already on this event';
+                  }
+                  return null;
+                },
+              ),
+              TextFormField(
+                key: const ValueKey('corr_person_desc'),
+                controller: _personDesc,
+                maxLength: 500,
+                decoration: const InputDecoration(labelText: 'Who they were (optional), e.g. "Fatimid general"'),
+              ),
+            ],
+          ),
+        ],
+        _SourceFields(
+            title: _srcTitle,
+            url: _srcUrl,
+            required: _field == CorrectionField.title || _field == CorrectionField.date),
         TextFormField(
           key: const ValueKey('corr_note'),
           controller: _note,
@@ -273,7 +525,14 @@ class _CorrectionFormState extends State<_CorrectionForm> {
         FilledButton(
           key: const ValueKey('corr_save'),
           onPressed: () {
-            if (!_form.currentState!.validate()) return;
+            final ok = _form.currentState!.validate();
+            if (!_picked) {
+              setState(() => _pickError = _field == CorrectionField.person
+                  ? 'Pick someone from the search, or suggest someone new'
+                  : 'Pick a place from the search, or suggest a new one');
+              return;
+            }
+            if (!ok) return;
             final src = _source(_srcTitle, _srcUrl);
             Navigator.pop(context, {
               'field': _field.wire,
@@ -282,7 +541,11 @@ class _CorrectionFormState extends State<_CorrectionForm> {
               if (_trimOrNull(_note.text) != null) 'note': _note.text.trim(),
             });
           },
-          child: Text(_field == CorrectionField.place && _addingPlace ? 'Add place' : 'Send correction'),
+          child: Text(switch (_field) {
+            CorrectionField.place when _addingPlace => 'Add place',
+            CorrectionField.person => 'Add person',
+            _ => 'Send correction',
+          }),
         ),
       ]),
     );
@@ -379,7 +642,11 @@ String describeCorrection(String? field, Map<String, dynamic> value) {
       return 'Date: ${d is Map ? formatEngageDate(d.cast()) : '?'}';
     case CorrectionField.place:
       final parts = [value['name'], value['area'], value['country']].whereType<String>().where((s) => s.isNotEmpty);
-      return 'Place: ${parts.join(' · ')}';
+      return 'Place: ${parts.join(' · ')}${value['place_id'] == null ? ' (new)' : ''}';
+    case CorrectionField.person:
+      final d = value['description'] as String?;
+      return 'Add ${value['name'] ?? '?'}${value['person_id'] == null ? ' (new)' : ''}'
+          '${d == null || d.isEmpty ? '' : ' · $d'}';
     case null:
       return '';
   }

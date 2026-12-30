@@ -1299,6 +1299,78 @@ class ApiTest(unittest.TestCase):
     def log_actions(self):
         return [r["action"] for r in self.sql("SELECT action FROM jdv_admin_log ORDER BY id")]
 
+    def test_69_people_and_places_picked_or_suggested(self):
+        eid = self.rules_setup()
+        # A known person, on another (general) event, and one only on a gated event.
+        other = self.visible_event(f"id <> {eid}")
+        gated = self.visible_event(f"id NOT IN ({eid}, {other})")
+        self.sql("INSERT INTO jdv_people (person_key, name, description) VALUES (SHA1('name:al-muizz'), 'Al-Muizz', 'caliph');"
+                 "INSERT INTO jdv_people (person_key, name) VALUES (SHA1('name:hidden one'), 'Hidden One');"
+                 f"INSERT INTO jdv_event_people (event_id, person_id) SELECT {other}, id FROM jdv_people WHERE name = 'Al-Muizz';"
+                 f"INSERT INTO jdv_event_people (event_id, person_id) SELECT {gated}, id FROM jdv_people WHERE name = 'Hidden One';"
+                 f"UPDATE jdv_events SET section = 'fatimid' WHERE id = {gated}")
+        muizz = int(self.sql("SELECT id FROM jdv_people WHERE name = 'Al-Muizz'")[0]["id"])
+        hidden = int(self.sql("SELECT id FROM jdv_people WHERE name = 'Hidden One'")[0]["id"])
+        found = self.call({"op": "people", "q": "muiz"})[1]["people"]
+        self.assertEqual([(p["id"], p["events"]) for p in found], [(muizz, 1)])
+        self.assertEqual(self.call({"op": "people", "q": "hidden"})[1]["people"], [], "gated people are not offered")
+        self.assertEqual(self.call({"op": "people"})[0], 400)
+
+        person = lambda tok, **p: self.correct(eid, tok, field="person", person=p)
+        self.assertEqual(person(PLAIN_TOKEN, id=hidden)["error"], "field:person.id")
+        # Picked from the search, by three readers: on the event, marked as added.
+        for tok in (PLAIN_TOKEN, self.T10):
+            self.assertTrue(person(tok, id=muizz)["ok"])
+        self.assertNotIn(muizz, [p["id"] for p in self.ev(eid)["people"]], "2.6 is below 3")
+        # Typed as a new name that is the known person: the same proposal group.
+        self.assertTrue(person(self.T11, name="al-muizz")["ok"])
+        people = {p["id"]: p for p in self.ev(eid)["people"]}
+        self.assertIn(muizz, people)
+        self.assertFalse(people[muizz]["added"]["by_admin"])
+        self.assertEqual(person(PLAIN_TOKEN, name="Al-Muizz")["error"], "same_value")
+        # A new person nobody knew: an editor accepts one proposal.
+        self.assertTrue(person(PLAIN_TOKEN, name="Jawhar  al-Siqilli", description="general")["ok"])
+        props = [c for c in self.corrections(eid) if c["field"] == "person"]
+        jaw = [c for c in props if c["value"].get("name") == "Jawhar al-Siqilli"][0]
+        self.assertNotIn("person_id", jaw["value"])
+        self.admin("jadavil_corrections.php", {"id": jaw["id"], "decision": "accept", "note": ""})
+        people = {p["name"]: p for p in self.ev(eid)["people"]}
+        self.assertTrue(people["Jawhar al-Siqilli"]["added"]["by_admin"])
+        self.assertEqual(people["Jawhar al-Siqilli"]["description"], "general")
+        # Now known: the search finds them.
+        self.assertEqual([p["name"] for p in self.call({"op": "people", "q": "jawhar"})[1]["people"]], ["Jawhar al-Siqilli"])
+        # Rejecting takes them off again; seed people are never touched.
+        seed = [p["id"] for p in self.ev(eid)["people"] if "added" not in p]
+        self.admin("jadavil_corrections.php", {"id": jaw["id"], "decision": "reject", "note": "not there"})
+        names = [p["name"] for p in self.ev(eid)["people"]]
+        self.assertNotIn("Jawhar al-Siqilli", names)
+        self.assertEqual([p["id"] for p in self.ev(eid)["people"] if "added" not in p], seed)
+        # One reader, at most 10 people per event.
+        for i in range(9):
+            self.assertTrue(person(self.T10, name=f"Someone {i}")["ok"])
+        self.assertEqual(person(self.T10, name="One too many")["error"], "limit")
+        # The local key follows the pick.
+        mine = self.call({"op": "myEngagements", "event_id": eid}, token=PLAIN_TOKEN)[1]["items"]
+        self.assertIn(f"person:{muizz}", [m.get("ukey") for m in mine])
+        self.assertIn("person:n:jawhar al-siqilli", [m.get("ukey") for m in mine])
+
+        # Places: pick a known one, or a new one (a known name + country is that place).
+        pl = self.ev(other)["place"]
+        found = self.call({"op": "places", "q": pl["name"]})[1]["places"]
+        self.assertIn(pl["id"], [p["id"] for p in found])
+        self.assertIn("events", found[0])
+        target = self.visible_event(f"category = 'event' AND id NOT IN ({eid}, {other}, {gated}) "
+                                    "AND id NOT IN (SELECT event_id FROM jdv_engagements)")
+        self.sql(f"UPDATE jdv_events SET place_id = NULL, needs_location = 1 WHERE id = {target}")
+        place = lambda tok, **p: self.correct(target, tok, field="place", place=p)
+        self.assertTrue(place(PLAIN_TOKEN, id=pl["id"])["ok"])
+        self.assertTrue(place(self.T10, id=pl["id"])["ok"])
+        self.assertTrue(place(self.T11, name=pl["name"], **({"country": pl["country"]} if pl["country"] else {}))["ok"])
+        e = self.ev(target)
+        self.assertEqual(e["place"]["id"], pl["id"], "the same jdv_places row")
+        self.assertEqual(place(PLAIN_TOKEN, id=pl["id"])["error"], "same_value")
+        self.assertEqual(place(PLAIN_TOKEN, id=99999999)["error"], "field:place.id")
+
     def test_70_admin_pages_need_the_password(self):
         status, body = self.admin("jadavil.php", auth=False)
         self.assertEqual(status, 403)

@@ -427,10 +427,16 @@ class Person {
     this.wikidata,
     this.wikiUrl,
     this.role,
+    this.added,
   });
 
   final int id;
   final String name;
+
+  /// Set when readers added this person (payload `added`): their sources,
+  /// support and whether an editor accepted it ([AppliedCorrection.original]
+  /// is always null here).
+  final AppliedCorrection? added;
   final String? nameAr;
   final String? description;
   final String? wikidata;
@@ -445,6 +451,7 @@ class Person {
         wikidata: j['wikidata'] as String?,
         wikiUrl: j['wiki_url'] as String?,
         role: j['role'] as String?,
+        added: j['added'] is Map ? AppliedCorrection.fromJson((j['added'] as Map).cast<String, dynamic>()) : null,
       );
 
   Map<String, dynamic> toJson() => {
@@ -455,6 +462,7 @@ class Person {
         'wikidata': wikidata,
         'wiki_url': wikiUrl,
         'role': role,
+        if (added != null) 'added': added!.toJson(),
       };
 }
 

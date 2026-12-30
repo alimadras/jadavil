@@ -68,6 +68,19 @@ class EngagementService {
     }
   }
 
+  /// The local key part of a correction, as the server's ukey: the field,
+  /// or for a person (several per event) `person:<id>` when picked from the
+  /// search, `person:n:<name>` (lower case, single spaces) when new.
+  static String? correctionKey(Map<String, Object?> fields) {
+    final field = fields['field'] as String?;
+    if (field != 'person') return field;
+    final p = (fields['person'] as Map?) ?? const {};
+    final id = (p['id'] as num?)?.toInt();
+    if (id != null) return 'person:$id';
+    final name = ((p['name'] as String?) ?? '').trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    return 'person:n:${name.length > 55 ? name.substring(0, 55) : name}';
+  }
+
   /// Whether "I was there" is offered for [e] (server rule: same).
   static bool witnessAllowed(HistEvent e, {DateTime? now}) {
     final y = e.date.year;
@@ -98,7 +111,7 @@ class EngagementService {
     final key = okey(eventId, kind,
         lang: fields['lang'] as String?,
         clientId: clientId,
-        field: fields['field'] as String?,
+        field: kind == EngageKind.correction ? correctionKey(fields) : fields['field'] as String?,
         target: (fields['target_id'] as num?)?.toInt());
     final item = <String, Object?>{
       'client_id': clientId,
@@ -216,7 +229,7 @@ class EngagementService {
           final key = okey(eventId, kind,
               lang: m['lang'] as String?,
               clientId: kind == EngageKind.comment ? m['client_id'] as String? : '${m['id']}',
-              field: m['field'] as String?,
+              field: m['ukey'] as String? ?? m['field'] as String?,
               target: (m['target_id'] as num?)?.toInt());
           rows[key] = {
             ...m,

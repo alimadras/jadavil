@@ -105,6 +105,10 @@ void main() {
     expect(tester.getTopLeft(find.text('A minor poet is born')).dy,
         greaterThan(tester.getTopLeft(find.text('Fall of Constantinople')).dy + 54),
         reason: 'below the axis, under the top event');
+    // One timeline on a tall screen: the boxes grow into the room.
+    final box = tester.getSize(find.ancestor(of: find.text('Fall of Constantinople'), matching: find.byType(Container)).first);
+    expect(box.height, greaterThan(54));
+    expect(box.height, lessThanOrEqualTo(140));
     expect(requests.where((r) => r['op'] == 'range'), isNotEmpty);
     expect(requests.first['limit'], TimelineService.tileLimit);
 
