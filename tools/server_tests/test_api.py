@@ -1575,6 +1575,45 @@ class ApiTest(unittest.TestCase):
         ev2 = self.sql(f"SELECT status, category FROM jdv_events WHERE candidate_id = {cid}")[0]
         self.assertEqual((ev2["status"], ev2["category"]), ("verified", "death"))
 
+    def horizons_rows(self, dump):
+        tmp = Path(tempfile.mkdtemp())
+        p = subprocess.run([sys.executable, "-I", str(TOOLS / "horizons_import" / "import_horizons.py"), str(dump),
+                            "--out", str(tmp / "c.jsonl")], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return [json.loads(l) for l in (tmp / "c.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_95b_horizons_import_reaches_the_queue(self):
+        # JDV_HORIZONS_DUMP: the real export, checked locally only (never committed).
+        dump = os.environ.get("JDV_HORIZONS_DUMP") or TOOLS / "horizons_import" / "tests" / "sample_dump.sql"
+        rows = self.horizons_rows(dump)
+        accepted, rejected = 0, []
+        for i in range(0, len(rows), 500):
+            st, r = self.call({"op": "submitCandidates", "origin": "horizons", "rows": rows[i:i + 500]})
+            self.assertEqual(st, 200, r)
+            accepted += r["accepted"]
+            rejected += r["rejected"]
+        self.assertEqual((accepted, rejected), (len(rows), []), "every importer row passes the server's checks")
+        try:
+            self.assertEqual(self.sql("SELECT COUNT(*) AS n FROM jdv_seed_candidates "
+                                      "WHERE origin = 'horizons' AND section <> 'fatimid'")[0]["n"], "0")
+            status, html = self.admin("jadavil_candidates.php", query="?origin=horizons")
+            self.assertEqual(status, 200)
+            if not os.environ.get("JDV_HORIZONS_DUMP"):
+                self.assertIn("وقعة بدر الكبرى", html)
+                c = self.sql("SELECT id FROM jdv_seed_candidates WHERE external_id = 'horizons:4'")[0]
+                self.admin("jadavil_candidates.php", [("action", "publish"), ("ids[]", c["id"])])
+                ev = self.sql(f"SELECT id, section, status FROM jdv_events WHERE candidate_id = {c['id']}")[0]
+                self.assertEqual((ev["section"], ev["status"]), ("fatimid", "verified"))
+                src = self.sql(f"SELECT kind, title, work, author FROM jdv_sources WHERE event_id = {ev['id']} "
+                               "ORDER BY ord")
+                self.assertEqual([s["work"] for s in src], ["Uyun al-Akhbar", "Muntaza al-Akhbar"])
+                # Gated: a reader without access never gets it.
+                st, r = self.call({"op": "event", "id": int(ev["id"])}, token=None)
+                self.assertEqual(st, 404)
+                self.sql(f"UPDATE jdv_events SET status = 'removed' WHERE id = {ev['id']}")
+        finally:
+            self.sql("DELETE FROM jdv_seed_candidates WHERE origin = 'horizons' AND status = 'new'")
+
     # ---- gated Fatimid section (Phase 8) ----
 
     def access(self, token, **body):

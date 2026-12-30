@@ -51,6 +51,7 @@ jdv_admin_head('Seed queue', 'candidates');
     <option value="reader" <?= $f['origin'] === 'reader' ? 'selected' : '' ?>>Readers' submissions</option>
     <option value="seed" <?= $f['origin'] === 'seed' ? 'selected' : '' ?>>Wikipedia seed</option>
     <option value="document" <?= $f['origin'] === 'document' ? 'selected' : '' ?>>Parsed documents</option>
+    <option value="horizons" <?= $f['origin'] === 'horizons' ? 'selected' : '' ?>>Horizons jadwal</option>
   </select>
   <select name="place">
     <option value="">Any place</option>
