@@ -20,6 +20,8 @@ require_once __DIR__ . '/_jadavil_events.php';
 require_once __DIR__ . '/_jadavil_auth.php';
 require_once __DIR__ . '/_jadavil_engage.php';
 require_once __DIR__ . '/_jadavil_rules.php';
+require_once __DIR__ . '/_jadavil_corrections.php';
+require_once __DIR__ . '/_jadavil_chronology.php';
 require_once __DIR__ . '/_jadavil_candidates.php';
 require_once __DIR__ . '/_jadavil_submit.php';
 require_once __DIR__ . '/_jadavil_support.php';
@@ -95,6 +97,10 @@ function jdv_admin_counts(): array {
         'readers' => $one("SELECT COUNT(*) FROM jdv_profiles"),
         'engagements_today' => $one("SELECT COUNT(*) FROM jdv_engagements WHERE created_at >= CURDATE()"),
         'access_pending' => $one("SELECT COUNT(*) FROM jdv_access_requests WHERE status = 'pending'"),
+        // Events with correction proposals nothing has been applied for yet.
+        'corrections_open' => $one("SELECT COUNT(DISTINCT g.event_id) FROM jdv_engagements g
+                                     LEFT JOIN jdv_event_corrections c ON c.event_id = g.event_id
+                                     WHERE g.kind = 'correction' AND g.status = 'visible' AND c.applied IS NULL"),
     ];
 }
 
@@ -379,9 +385,10 @@ function jdv_admin_events(string $view, string $q, int $offset): array {
     $select = "SELECT e.id, e.title, e.status, e.category, e.date_display_year, e.date_month, e.date_day,
                       r.base_status, r.override_status, r.override_by, r.override_note,
                       DATE_FORMAT(r.override_at, '%Y-%m-%d') AS override_at,
-                      r.true_weight, r.false_weight, r.alt_dates, s.relevance_votes, s.comments, e.witness_count
+                      r.true_weight, r.false_weight, c.applied AS corrections, s.relevance_votes, s.comments, e.witness_count
                  FROM jdv_events e
                  LEFT JOIN jdv_event_rules r ON r.event_id = e.id
+                 LEFT JOIN jdv_event_corrections c ON c.event_id = e.id
                  LEFT JOIN jdv_event_stats s ON s.event_id = e.id";
     if (ctype_digit($q) && $q !== '') {
         $stmt = db()->prepare("$select WHERE e.id = ?");
@@ -484,7 +491,46 @@ function jdv_admin_reader(int $userId): ?array {
           WHERE g.user_id = ? ORDER BY g.id DESC LIMIT 200");
     $eng->bind_param('i', $userId);
     return ['reader' => $found[0], 'weight' => round(jdv_weight($userId), 2),
-            'by_kind' => fetch_all($byKind), 'engagements' => fetch_all($eng)];
+            'by_kind' => fetch_all($byKind), 'engagements' => fetch_all($eng),
+            'grants' => jdv_grants_of($userId)];
+}
+
+const GRANT_MAX = 100000;
+
+/**
+ * Give a reader points for data they contributed (a book, a sheet, a list
+ * the editors used). One jdv_grants row and one ledger row (kind 'grant',
+ * reason 'grant:<id>'); the note is shown to the reader. Returns the grant
+ * id, or null when the input is refused.
+ */
+function jdv_admin_grant(string $actor, int $userId, int $points, string $note): ?int {
+    $note = mb_substr(trim(preg_replace('/[^\P{C}\n\t]/u', '', $note) ?? ''), 0, 500, 'UTF-8');
+    if ($points < 1 || $points > GRANT_MAX || $note === '') return null;
+    if (jdv_admin_find_readers((string)$userId) === []) return null;
+    db()->begin_transaction();
+    try {
+        $ins = db()->prepare("INSERT INTO jdv_grants (user_id, points, note, actor) VALUES (?, ?, ?, ?)");
+        $ins->bind_param('iiss', $userId, $points, $note, $actor);
+        $ins->execute();
+        $id = (int)db()->insert_id;
+        $ins->close();
+        jdv_ledger_add($userId, 'grant', null, 'grant:' . $id, $points);
+        db()->commit();
+    } catch (Throwable $e) {
+        db()->rollback();
+        throw $e;
+    }
+    jdv_admin_log($actor, 'reader.grant', "user:$userId", ['points' => $points, 'note' => $note, 'grant' => $id]);
+    return $id;
+}
+
+/** A reader's grants, newest first. */
+function jdv_grants_of(int $userId, int $limit = 50): array {
+    $stmt = db()->prepare(
+        "SELECT id, points, note, actor, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at
+           FROM jdv_grants WHERE user_id = ? ORDER BY id DESC LIMIT ?");
+    $stmt->bind_param('ii', $userId, $limit);
+    return fetch_all($stmt);
 }
 
 /** Reverse engagements as spam: hide them and take their points back. */

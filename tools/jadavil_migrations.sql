@@ -511,6 +511,78 @@ UPDATE jdv_events e LEFT JOIN jdv_event_rules r ON r.event_id = e.id
  WHERE e.status = 'pending' AND (r.override_status IS NULL OR r.override_status <> 'pending');
 UPDATE jdv_event_rules SET base_status = 'verified' WHERE base_status = 'pending';
 
+-- ---------------------------------------------------------------------------
+-- Migration 13: readers' corrections, editors' decisions, chronology threads,
+-- editors' point grants.
+--
+-- A correction (engagement kind 'correction', or an older 'alt_date') that
+-- passes is written into the event's own columns, so every op (today,
+-- range, search) follows it. jdv_event_corrections keeps what the event
+-- said before (original) and what is applied now, so a correction that
+-- stops passing, or an editor's rejection, puts the original back.
+CREATE TABLE IF NOT EXISTS jdv_event_corrections (
+  event_id     BIGINT UNSIGNED NOT NULL,
+  original     TEXT         NULL,    -- JSON: the event's columns before any correction
+  applied      TEXT         NULL,    -- JSON: {field: {key, value, sources, support, by_admin, place_id?}}
+  computed_at  DATETIME     NULL,
+  PRIMARY KEY (event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- An editor's word on one proposal (correction, other date, story link):
+-- accept applies it whatever its support, reject keeps it out.
+CREATE TABLE IF NOT EXISTS jdv_decisions (
+  engagement_id BIGINT UNSIGNED NOT NULL,
+  decision      VARCHAR(8)   NOT NULL,   -- accept | reject
+  actor         VARCHAR(32)  NOT NULL,
+  note          VARCHAR(500) NULL,
+  decided_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (engagement_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Topics: the Wikipedia pages an event links to (a battle, a dynasty, a
+-- war), not its people or places. Events sharing a topic form a thread.
+CREATE TABLE IF NOT EXISTS jdv_topics (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  topic_key   CHAR(40)     NOT NULL,     -- sha1 of the wikidata id, else of the lower-case title
+  wikidata    VARCHAR(16)  NULL,
+  title       VARCHAR(255) NOT NULL,
+  description VARCHAR(500) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_topic_key (topic_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS jdv_event_topics (
+  event_id    BIGINT UNSIGNED NOT NULL,
+  topic_id    BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (event_id, topic_id),
+  KEY idx_topic (topic_id, event_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Story links readers made ("part of the same story") that passed, or that
+-- an editor accepted. a_id < b_id. Rebuilt for a pair whenever its
+-- proposals, votes or decisions change.
+CREATE TABLE IF NOT EXISTS jdv_event_links (
+  a_id        BIGINT UNSIGNED NOT NULL,
+  b_id        BIGINT UNSIGNED NOT NULL,
+  support     DECIMAL(10,3) NOT NULL DEFAULT 0,
+  by_admin    TINYINT      NOT NULL DEFAULT 0,
+  PRIMARY KEY (a_id, b_id),
+  KEY idx_b (b_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Points an editor gives a reader for data they contributed (a book, a
+-- sheet, a list). The ledger row is kind 'grant', reason 'grant:<id>'.
+CREATE TABLE IF NOT EXISTS jdv_grants (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     INT UNSIGNED NOT NULL,
+  points      INT          NOT NULL,
+  note        VARCHAR(500) NOT NULL,     -- shown to the reader
+  actor       VARCHAR(32)  NOT NULL,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_user (user_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;

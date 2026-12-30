@@ -42,9 +42,11 @@ const EVENT_SELECT =
             DATE_FORMAT(e.updated_at, '%Y-%m-%d %H:%i:%s.%f') AS updated_at,
             s.relevance_votes, s.relevance_sum, s.verdict_true, s.verdict_false,
             s.alt_dates, s.translations, s.comments,
-            r.translations AS shown_translations, r.alt_dates AS shown_alt_dates
+            r.translations AS shown_translations, r.alt_dates AS shown_alt_dates,
+            c.original AS corr_original, c.applied AS corr_applied
        FROM jdv_events e LEFT JOIN jdv_event_stats s ON s.event_id = e.id
-       LEFT JOIN jdv_event_rules r ON r.event_id = e.id";
+       LEFT JOIN jdv_event_rules r ON r.event_id = e.id
+       LEFT JOIN jdv_event_corrections c ON c.event_id = e.id";
 
 function jdv_int_or_null($v): ?int { return $v === null ? null : (int)$v; }
 function jdv_float_or_null($v): ?float { return $v === null ? null : (float)$v; }
@@ -53,8 +55,9 @@ function jdv_float_or_null($v): ?float { return $v === null ? null : (float)$v; 
 function event_payloads(array $rows): array {
     if ($rows === []) return [];
     $ids = array_map(function ($r) { return (int)$r['id']; }, $rows);
-    $placeIds = array_values(array_unique(array_filter(array_map(
-        function ($r) { return $r['place_id'] === null ? null : (int)$r['place_id']; }, $rows))));
+    $placeIds = array_values(array_unique(array_merge(array_filter(array_map(
+        function ($r) { return $r['place_id'] === null ? null : (int)$r['place_id']; }, $rows)),
+        jdv_original_place_ids($rows))));
 
     $places = [];
     if ($placeIds !== []) {
@@ -146,6 +149,9 @@ function event_payloads(array $rows): array {
             // other dates that passed [{date, sources[], support}].
             'translations' => (object)(json_decode((string)($r['shown_translations'] ?? ''), true) ?: []),
             'alt_dates' => json_decode((string)($r['shown_alt_dates'] ?? ''), true) ?: [],
+            // Readers' corrections in force {title|date|place: {original,
+            // sources, support, by_admin}}: what the event said before.
+            'corrections' => (object)jdv_corrections_payload($r['corr_original'] ?? null, $r['corr_applied'] ?? null, $places),
             'status' => $r['status'],
             'updated_at' => $r['updated_at'],
         ];
@@ -225,6 +231,24 @@ function events_latest(array $q, ?array $user): array {
     $rows = array_slice($rows, 0, $limit);
     $last = $rows === [] ? null : (int)end($rows)['id'];
     return ['events' => event_payloads($rows), 'more' => $more, 'before_id' => $more ? $last : null];
+}
+
+/**
+ * op recent {limit ≤ 300, sections?}: dated events from the years readers
+ * can have lived through (jdv_witness_years, as for "I was there"), most
+ * relevant first. The app ranks them for the reader (Latest page).
+ */
+function events_recent(array $q, ?array $user): array {
+    $sections = jdv_sections_for($user, $q['sections'] ?? []);
+    $from = (int)gmdate('Y') - jdv_witness_years();
+    $stmt = db()->prepare(EVENT_SELECT . "
+        WHERE e.status IN (" . jdv_placeholders(count(EVENT_STATUSES_VISIBLE)) . ")
+          AND e.section IN (" . jdv_placeholders(count($sections)) . ")
+          AND e.recurring = 0 AND e.category <> 'observance' AND e.jdn IS NOT NULL AND e.date_year >= ?
+        ORDER BY e.relevance_score DESC, e.id DESC LIMIT ?");
+    jdv_bind($stmt, str_repeat('s', count(EVENT_STATUSES_VISIBLE) + count($sections)) . 'ii',
+        array_merge(EVENT_STATUSES_VISIBLE, $sections, [$from, $q['limit']]));
+    return ['events' => event_payloads(fetch_all($stmt)), 'from_year' => $from];
 }
 
 /**
@@ -433,6 +457,9 @@ function promote_one(array $c): int {
         $src->execute();
     }
     $src->close();
+    jdv_rebuild_topics($eventId, $c);
+    // Readers' corrections stay on top of what the candidate now says.
+    jdv_corrections_after_promote($eventId);
     return $eventId;
 }
 

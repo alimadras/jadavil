@@ -24,10 +24,12 @@ const POINT_RULES = [
     'translation' => ['base' => 5,  'cap' => 100],
     'comment'     => ['base' => 2,  'cap' => 20],
     'witness'     => ['base' => 5,  'bonus' => 5, 'cap' => 50],    // bonus: with a testimony
-    'vote'        => ['base' => 1,  'cap' => 20],                  // agreeing with a translation / other date
+    'vote'        => ['base' => 1,  'cap' => 20],                  // agreeing with a translation / correction / link
+    'correction'  => ['base' => 5,  'cap' => 50],                  // + JDV_RULES['correction']['applied_bonus'] once applied
+    'link'        => ['base' => 2,  'cap' => 30],                  // + JDV_RULES['link']['applied_bonus'] once it passes
     'submit'      => ['base' => 10, 'bonus' => 25, 'cap' => 50],   // bonus: published by an admin (uncapped)
 ];
-const ENGAGE_KINDS = ['relevance', 'verdict', 'alt_date', 'translation', 'comment', 'witness'];
+const ENGAGE_KINDS = ['relevance', 'verdict', 'alt_date', 'translation', 'comment', 'witness', 'correction', 'link'];
 const ENGAGE_BATCH_MAX = 50;
 const ALT_DATES_PER_EVENT_MAX = 3;
 const TEXT_MAX = ['comment' => 1000, 'testimony' => 1000, 'title' => 300, 'summary' => 2000,
@@ -163,7 +165,7 @@ function jdv_capped(int $userId, string $kind, int $points): int {
     $cap = POINT_RULES[$kind]['cap'];
     $today = db()->prepare(
         "SELECT COALESCE(SUM(points), 0) AS p FROM jdv_points_ledger
-          WHERE user_id = ? AND kind = ? AND reason NOT IN ('promoted', 'approved') AND created_at >= UTC_DATE()");
+          WHERE user_id = ? AND kind = ? AND reason NOT IN ('promoted', 'approved', 'applied') AND created_at >= UTC_DATE()");
     $today->bind_param('is', $userId, $kind);
     $used = (int)fetch_one($today)['p'];
     return max(0, min($points, $cap - $used));
@@ -325,6 +327,12 @@ function jdv_engage_one(array $user, array $it): array {
             $ukey = $cid;  // a retried comment lands once
             $f['body'] = jdv_clean_text($it['text'] ?? null, 'text', true, TEXT_MAX['comment']);
             break;
+        case 'correction':
+            [$ukey, $f] = jdv_clean_correction($it, $ev);
+            break;
+        case 'link':
+            [$ukey, $f] = jdv_clean_link($it, $ev, $user);
+            break;
         case 'witness':
             if (!jdv_witness_allowed($ev)) throw new EngageError('not_recent');
             $f['body'] = jdv_clean_text($it['testimony'] ?? null, 'testimony', false, TEXT_MAX['testimony']);
@@ -341,9 +349,10 @@ function jdv_engage_one(array $user, array $it): array {
             $points += jdv_award($userId, $kind, $eventId, $id, 'bonus', $rule['bonus']);
         }
         jdv_refresh_event_stats($eventId);
-        if (in_array($kind, ['verdict', 'witness', 'translation', 'alt_date'], true)) {
+        if (in_array($kind, ['verdict', 'witness', 'translation', 'alt_date', 'correction'], true)) {
             jdv_apply_rules($eventId);
         }
+        if ($kind === 'link') jdv_apply_link_for($id);
         db()->commit();
     } catch (Throwable $e) {
         db()->rollback();
@@ -412,6 +421,18 @@ function jdv_engagement_public(array $r, bool $mine): array {
             break;
         case 'comment': $e['text'] = $r['body']; break;
         case 'witness': $e['testimony'] = $r['body']; break;
+        case 'correction':
+            $e['field'] = $extra['field'] ?? null;
+            $v = $extra['value'] ?? [];
+            unset($v['jdn']);
+            $e['value'] = $v;
+            $e['source'] = $extra['source'] ?? null;
+            if ($r['body'] !== null) $e['note'] = $r['body'];
+            break;
+        case 'link':
+            $e['target_id'] = (int)($extra['target_id'] ?? 0);
+            if ($r['body'] !== null) $e['note'] = $r['body'];
+            break;
     }
     if ($mine) {
         $e['points'] = (int)$r['points'];
@@ -510,5 +531,22 @@ function jdv_my_contributions(array $user, ?string $kind, int $limit, int $befor
         $totals[$r['kind']]['points'] = (int)$r['p'];
         $totals[$r['kind']]['today'] = (int)$r['t'];
     }
-    return ['items' => $items, 'more' => $more, 'totals' => $totals, 'user' => jdv_user_public($uid)];
+    // Points the editors gave for contributed data (admin Readers page);
+    // the first page carries them, with the note the editor wrote.
+    $grants = [];
+    $grantTotal = 0;
+    if ($beforeId === PHP_INT_MAX) {
+        $g = db()->prepare("SELECT id, points, note, DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS created_at
+                              FROM jdv_grants WHERE user_id = ? ORDER BY id DESC LIMIT 50");
+        $g->bind_param('i', $uid);
+        foreach (fetch_all($g) as $r) {
+            $grants[] = ['id' => (int)$r['id'], 'points' => (int)$r['points'], 'note' => $r['note'],
+                         'created_at' => $r['created_at']];
+        }
+        $t = db()->prepare("SELECT COALESCE(SUM(points), 0) AS p FROM jdv_grants WHERE user_id = ?");
+        $t->bind_param('i', $uid);
+        $grantTotal = (int)fetch_one($t)['p'];
+    }
+    return ['items' => $items, 'more' => $more, 'totals' => $totals, 'grants' => $grants,
+            'grants_total' => $grantTotal, 'user' => jdv_user_public($uid)];
 }

@@ -1042,26 +1042,27 @@ class ApiTest(unittest.TestCase):
             self.call({"op": "vote", "engagement_id": better["id"], "value": False}, token=tok)
         self.assertEqual(self.ev(eid)["translations"]["ur"]["title"], "پہلا ترجمہ")
 
-    def test_62_other_date_passes_and_disputes(self):
+    def test_62_other_date_from_older_apps_is_a_date_correction(self):
         eid = self.rules_setup()
-        base = self.ev(eid)["status"]
+        before = self.ev(eid)
         date = {"calendar": "western", "year": 1111, "precision": "year"}
         self.engage([{"event_id": eid, "kind": "alt_date", "date": date, "source": {"title": "Chronicle A"}}],
                     token=PLAIN_TOKEN)
-        self.assertEqual((self.ev(eid)["alt_dates"], self.ev(eid)["status"]), ([], base))
-        self.engage([{"event_id": eid, "kind": "alt_date", "date": date, "source": {"title": "Chronicle B"}}],
-                    token=self.T10)
-        self.assertEqual(self.ev(eid)["alt_dates"], [], "two proposers (2.6) are below 3.0")
-        claim = self.call({"op": "proposals", "event_id": eid})[1]["alt_dates"][0]
-        self.assertEqual(claim["needed"], 3.0)
-        self.call({"op": "vote", "engagement_id": claim["id"]}, token=self.T13)
+        self.engage([{"event_id": eid, "kind": "correction", "field": "date", "date": date,
+                      "source": {"title": "Chronicle B"}}], token=self.T10)
+        self.assertEqual(self.ev(eid)["date"], before["date"], "two proposers (2.6) are below 3.0")
+        props = self.call({"op": "proposals", "event_id": eid})[1]["corrections"]
+        self.assertEqual(sorted(p["field"] for p in props), ["date", "date"])
+        self.assertEqual(len({p["support"] for p in props}), 1, "one date, one group")
+        self.assertLess(props[0]["support"], 3.0)
+        old = [p for p in props if p["source"]["title"] == "Chronicle A"][0]
+        self.call({"op": "vote", "engagement_id": old["id"]}, token=self.T13)
         e = self.ev(eid)
-        self.assertEqual(e["status"], "disputed")
-        self.assertEqual(len(e["alt_dates"]), 1)
-        shown = e["alt_dates"][0]
-        self.assertEqual((shown["date"]["year"], shown["date"]["precision"]), (1111, "year"))
-        self.assertEqual(sorted(s["title"] for s in shown["sources"]), ["Chronicle A", "Chronicle B"])
-        self.assertGreaterEqual(shown["support"], 3.0)
+        self.assertEqual(e["status"], before["status"], "a correction is applied, not a dispute")
+        self.assertEqual(e["alt_dates"], [])
+        self.assertEqual((e["date"]["year"], e["date"]["precision"]), (1111, "year"))
+        self.assertEqual(e["corrections"]["date"]["original"]["year"], before["date"]["year"])
+        self.assertEqual(sorted(s["title"] for s in e["corrections"]["date"]["sources"]), ["Chronicle A", "Chronicle B"])
 
     def test_63_flags_hide_comments(self):
         eid = self.rules_setup()
@@ -1079,6 +1080,189 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.call({"op": "vote", "engagement_id": cid}, token=self.T10)[0], 404)
 
 
+    # ---- corrections, chronology, grants, recent ----
+
+    def correct(self, eid, token, **item):
+        r = self.engage([{"event_id": eid, "kind": "correction", **item}], token=token)[1]
+        return r["results"][0]
+
+    def corrections(self, eid, token=None):
+        return self.call({"op": "proposals", "event_id": eid}, token=token)[1]["corrections"]
+
+    def test_64_title_corrections_apply_and_revert(self):
+        eid = self.rules_setup()
+        old = self.ev(eid)["title"]
+        src = {"title": "Encyclopaedia of Islam", "url": "https://example.org/eoi"}
+        self.assertEqual(self.correct(eid, PLAIN_TOKEN, field="title", title="A better title")["error"], "field:source")
+        self.assertEqual(self.correct(eid, PLAIN_TOKEN, field="title", title=old, source=src)["error"], "same_value")
+        self.assertEqual(self.correct(eid, PLAIN_TOKEN, field="colour", source=src)["error"], "field:field")
+        r = self.correct(eid, PLAIN_TOKEN, field="title", title="A better title", source=src)
+        self.assertEqual((r["ok"], r["points"]), (True, 5), r)
+        # The same value written differently joins the same group.
+        self.assertTrue(self.correct(eid, self.T10, field="title", title="  a BETTER   title ", source=src)["ok"])
+        self.assertEqual(self.ev(eid)["title"], old, "2.6 is below 3.0")
+        props = self.corrections(eid, token=self.T11)
+        self.assertEqual(len(props), 2)
+        self.assertEqual(props[0]["support"], props[1]["support"])
+        self.assertFalse(props[0]["applied"])
+        first = [p for p in props if p["value"]["title"] == "A better title"][0]
+        self.call({"op": "vote", "engagement_id": first["id"]}, token=self.T11)
+        e = self.ev(eid)
+        self.assertEqual(e["title"], "A better title", "applied to the event itself")
+        self.assertEqual(e["corrections"]["title"]["original"], old)
+        self.assertIn(eid, self.refresh_all()[0], "refresh carries it")
+        applied = self.sql(f"SELECT user_id, points FROM jdv_points_ledger WHERE reason = 'applied' AND event_id = {eid}")
+        self.assertEqual(sorted((int(a["user_id"]), int(a["points"])) for a in applied), [(2, 15), (10, 15)])
+        self.assertTrue(all(p["applied"] for p in self.corrections(eid)))
+        # Search finds the new title.
+        found = self.call({"op": "search", "q": "better title", "calendar": "western"})[1]["events"]
+        self.assertIn(eid, [x["id"] for x in found])
+        # An editor rejects the first proposal: its support (and its voter) goes, the original comes back.
+        self.admin("jadavil_corrections.php", {"id": first["id"], "decision": "reject", "note": "no such source"})
+        e = self.ev(eid)
+        self.assertEqual((e["title"], dict(e["corrections"])), (old, {}))
+        # Accepting the other one applies it on its own.
+        second = [p for p in self.corrections(eid) if p["id"] != first["id"]][0]
+        self.admin("jadavil_corrections.php", {"id": second["id"], "decision": "accept", "note": ""})
+        e = self.ev(eid)
+        self.assertEqual(e["title"], "a BETTER title")
+        self.assertTrue(e["corrections"]["title"]["by_admin"])
+        status, html = self.admin("jadavil_corrections.php", query="?view=all")
+        self.assertIn("a BETTER title", html)
+        # Clearing both decisions: back to the readers (1.3 + 1.3 + 1.3 passes again).
+        for p in (first, second):
+            self.admin("jadavil_corrections.php", {"id": p["id"], "decision": "clear", "note": ""})
+        self.assertEqual(self.ev(eid)["title"], "A better title")
+        self.assertEqual(self.log_actions()[-4:], ["proposal.reject", "proposal.accept", "proposal.clear", "proposal.clear"])
+
+    def test_65_date_and_place_corrections(self):
+        eid = self.rules_setup()
+        before = self.ev(eid)
+        new = {"calendar": "hijri", "year": 362, "month": 9, "day": 7, "precision": "day"}
+        for tok in (PLAIN_TOKEN, self.T10, self.T11):
+            self.assertTrue(self.correct(eid, tok, field="date", date=new, source={"title": "Itti'az"})["ok"])
+        e = self.ev(eid)
+        self.assertEqual(e["date"]["hijri"], {"y": 362, "m": 9, "d": 7})
+        self.assertEqual(e["date"]["calendar_origin"], "hijri")
+        self.assertEqual(e["corrections"]["date"]["original"]["jdn"], before["date"]["jdn"])
+        # The event moved to its corrected day.
+        h = self.call({"op": "today", "basis": "hijri", "month": 9, "day": 7})[1]["events"]
+        self.assertIn(eid, [x["id"] for x in h])
+        # Observances have no date to correct.
+        obs = self.visible_event("recurring = 1")
+        self.assertEqual(self.correct(obs, PLAIN_TOKEN, field="date", date=new, source={"title": "x"})["error"], "not_dated")
+
+        # Adding a missing place: no source needed; the region comes from the country.
+        pid = self.visible_event(f"category = 'event' AND id <> {eid} AND id NOT IN (SELECT event_id FROM jdv_engagements)")
+        self.sql(f"UPDATE jdv_events SET place_id = NULL, needs_location = 1 WHERE id = {pid}")
+        self.assertTrue(self.ev(pid)["needs_location"])
+        for tok in (PLAIN_TOKEN, self.T10, self.T11):
+            self.assertTrue(self.correct(pid, tok, field="place", place={"name": "Cairo", "country": "Egypt"})["ok"])
+        e = self.ev(pid)
+        self.assertFalse(e["needs_location"])
+        self.assertEqual((e["place"]["name"], e["place"]["country"], e["place"]["region"]), ("Cairo", "Egypt", "Africa"))
+        self.assertIsNone(e["corrections"]["place"]["original"])
+        self.assertEqual(self.correct(pid, PLAIN_TOKEN, field="place", place={"name": "cairo", "country": "Egypt"})["error"],
+                         "same_value")
+        # My contributions shows the proposal.
+        mine = self.call({"op": "myContributions", "kind": "correction"}, token=PLAIN_TOKEN)[1]
+        self.assertEqual({i["field"] for i in mine["items"] if i["event"]["id"] in (eid, pid)}, {"date", "place"})
+        self.assertGreaterEqual(mine["totals"]["correction"]["count"], 2)
+
+    def test_66_chronology_topics_people_and_story_links(self):
+        self.rules_setup()
+        # Topics come from the candidates' linked pages (not people, not places).
+        r = self.call({"op": "rebuildTopics", "limit": 2000})[1]
+        self.assertGreater(r["topics"], 0, r)
+        self.assertEqual(self.call({"op": "rebuildTopics"}, token=PLAIN_TOKEN)[0], 403)
+        places = self.sql("SELECT COUNT(*) AS n FROM jdv_topics t JOIN jdv_places p ON p.name = t.title")
+        self.assertEqual(int(places[0]["n"]), 0, "places are not topics")
+        ids = [int(x["id"]) for x in self.sql(
+            "SELECT id FROM jdv_events WHERE status <> 'removed' AND section = 'general' AND jdn IS NOT NULL "
+            "AND recurring = 0 ORDER BY jdn LIMIT 4")]
+        self.sql("INSERT INTO jdv_topics (topic_key, title, description) VALUES (SHA1('t:test war'), 'Test War', 'a war');"
+                 + "".join(f"INSERT INTO jdv_event_topics (event_id, topic_id) SELECT {i}, id FROM jdv_topics "
+                           f"WHERE title = 'Test War';" for i in ids[:3]))
+        ch = self.call({"op": "chronology", "event_id": ids[1], "per_side": 1})[1]
+        war = [t for t in ch["threads"] if t["title"] == "Test War"][0]
+        self.assertEqual((war["kind"], war["total"], war["position"]), ("topic", 3, 1))
+        self.assertEqual([x["id"] for x in war["events"]], ids[:3], "in time order, one each side")
+        full = self.call({"op": "thread", "kind": "topic", "id": war["id"]})[1]
+        self.assertEqual([x["id"] for x in full["events"]], ids[:3])
+        # People: everyone sharing a person.
+        self.sql("INSERT INTO jdv_people (person_key, name) VALUES (SHA1('name:test person'), 'Test Person');"
+                 + "".join(f"INSERT INTO jdv_event_people (event_id, person_id) SELECT {i}, id FROM jdv_people "
+                           f"WHERE name = 'Test Person';" for i in (ids[0], ids[3])))
+        ch = self.call({"op": "chronology", "event_id": ids[3]})[1]
+        person = [t for t in ch["threads"] if t["kind"] == "person" and t["title"] == "Test Person"][0]
+        self.assertEqual(([x["id"] for x in person["events"]], person["position"]), ([ids[0], ids[3]], 1))
+        # Story links: readers join events; 2.0 shows the link.
+        link = lambda tok, a, b: self.engage([{"event_id": a, "kind": "link", "target_id": b}], token=tok)[1]["results"][0]
+        self.assertEqual(link(PLAIN_TOKEN, ids[0], ids[0])["error"], "same_event")
+        self.assertEqual(link(PLAIN_TOKEN, ids[0], 99999999)["error"], "not_found")
+        self.assertTrue(link(PLAIN_TOKEN, ids[0], ids[2])["ok"])
+        readers = lambda e: [t for t in self.call({"op": "chronology", "event_id": e})[1]["threads"] if t["kind"] == "readers"]
+        self.assertEqual(readers(ids[0]), [], "1.3 is below 2.0")
+        # Proposed from the other side, the same pair.
+        self.assertTrue(link(self.T10, ids[2], ids[0])["ok"])
+        self.assertEqual([x["id"] for x in readers(ids[2])[0]["events"]], [ids[0], ids[2]])
+        props = self.call({"op": "proposals", "event_id": ids[0]}, token=self.T11)[1]["links"]
+        self.assertTrue(props and all(p["shown"] for p in props))
+        self.assertEqual({p["event"]["id"] for p in props}, {ids[2]})
+        # A chain: ids[2] -> ids[3] accepted by an editor joins the story.
+        self.assertTrue(link(self.T11, ids[2], ids[3])["ok"])
+        lid = self.engagement_id(11, ids[2], "link")
+        self.admin("jadavil_corrections.php", {"id": lid, "decision": "accept", "note": ""}, query="?tab=links")
+        self.assertEqual([x["id"] for x in readers(ids[0])[0]["events"]], [ids[0], ids[2], ids[3]])
+        st, html = self.admin("jadavil_corrections.php", query="?tab=links")
+        self.assertIn("yes (", html)
+        full = self.call({"op": "thread", "kind": "readers", "id": ids[3]})[1]
+        self.assertEqual(full["total"], 3)
+        # Rejecting both proposals of the first pair breaks it.
+        for uid in (2, 10):
+            gid = int(self.sql(f"SELECT id FROM jdv_engagements WHERE user_id = {uid} AND kind = 'link' "
+                               f"AND event_id IN ({ids[0]}, {ids[2]}) ORDER BY id LIMIT 1")[0]["id"])
+            self.admin("jadavil_corrections.php", {"id": gid, "decision": "reject", "note": ""}, query="?tab=links")
+        self.assertEqual(readers(ids[0]), [])
+        self.assertEqual(self.call({"op": "thread", "kind": "nope", "id": 1})[0], 400)
+        self.assertEqual(self.call({"op": "chronology", "event_id": 99999999})[0], 404)
+
+    def test_67_admin_grants_points(self):
+        self.rules_setup()
+        before = self.points(2)
+        st, html = self.admin("jadavil_readers.php", {"action": "grant", "user_id": 2, "points": 250,
+                                                      "note": "The Ramadaniyya index sheet"}, query="?id=2")
+        self.assertIn("Gave 250 point(s).", html)
+        self.assertIn("The Ramadaniyya index sheet", html)
+        self.assertEqual(self.points(2), before + 250)
+        st, html = self.admin("jadavil_readers.php", {"action": "grant", "user_id": 2, "points": 5, "note": ""}, query="?id=2")
+        self.assertIn("Not given", html)
+        self.assertEqual(self.points(2), before + 250)
+        mine = self.call({"op": "myContributions"}, token=PLAIN_TOKEN)[1]
+        self.assertEqual((mine["grants"][0]["points"], mine["grants"][0]["note"], mine["grants_total"]),
+                         (250, "The Ramadaniyya index sheet", 250))
+        self.assertEqual(mine["user"]["points"], before + 250)
+        led = self.sql("SELECT kind, reason FROM jdv_points_ledger WHERE user_id = 2 AND kind = 'grant'")
+        self.assertEqual(led[0]["reason"][:6], "grant:")
+        self.assertIn("reader.grant", self.log_actions())
+
+    def test_68_recent_events(self):
+        self.rules_setup()
+        import datetime
+        year = datetime.date.today().year
+        ids = [int(x["id"]) for x in self.sql("SELECT id FROM jdv_events WHERE status <> 'removed' "
+                                              "AND section = 'general' AND recurring = 0 AND jdn IS NOT NULL "
+                                              "AND date_year >= " + str(year - 100))]
+        st, r = self.call({"op": "recent", "limit": 300}, token=None)
+        self.assertEqual(st, 200, r)
+        self.assertEqual(r["from_year"], year - 100)
+        got = [e["id"] for e in r["events"]]
+        self.assertTrue(got, "the fixture day has events from the last century")
+        self.assertEqual(sorted(got), sorted(ids))
+        self.assertTrue(all(e["date"]["year"] >= year - 100 and not e["date"]["recurring"] for e in r["events"]))
+        rel = [e["relevance"] for e in r["events"]]
+        self.assertEqual(rel, sorted(rel, reverse=True))
+
     # ---- admin pages (Phase 4) ----
 
     def admin(self, page, form=None, *, auth=True, csrf=True, query=""):
@@ -1095,7 +1279,9 @@ class ApiTest(unittest.TestCase):
             form = list(form.items()) if isinstance(form, dict) else list(form)
             if csrf:
                 html = self.admin(page, query=query)[1]
-                form.append(("csrf", re.search(r'name="csrf" value="([0-9a-f]+)"', html).group(1)))
+                m = re.search(r'name="csrf" value="([0-9a-f]+)"', html)
+                assert m, html[-1500:]
+                form.append(("csrf", m.group(1)))
             data = urllib.parse.urlencode(form).encode()
         req = urllib.request.Request(url, data=data, headers=headers)
         try:
@@ -1197,7 +1383,8 @@ class ApiTest(unittest.TestCase):
     def test_73_admin_override(self):
         eid = self.rules_setup()
         self.say(eid, True, PLAIN_TOKEN)
-        self.admin("jadavil_events.php", {"id": eid, "status": "verified", "note": "checked in two chronicles"})
+        self.admin("jadavil_events.php", {"id": eid, "status": "verified", "note": "checked in two chronicles"},
+                   query=f"?q={eid}")
         self.assertEqual(self.ev(eid)["status"], "verified")
         status, html = self.admin("jadavil_events.php", query="?view=overridden")
         self.assertIn("checked in two chronicles", html)
@@ -1205,18 +1392,18 @@ class ApiTest(unittest.TestCase):
         self.say(eid, False, USER_TOKEN)
         self.assertEqual(self.ev(eid)["status"], "verified")
         # Remove: gone from reads, tombstoned in refresh.
-        self.admin("jadavil_events.php", {"id": eid, "status": "removed", "note": ""})
+        self.admin("jadavil_events.php", {"id": eid, "status": "removed", "note": ""}, query=f"?q={eid}")
         self.assertEqual(self.call({"op": "event", "id": eid})[0], 404)
         self.assertIn(eid, self.refresh_all()[1])
         # Clear: back, and the community decides (the admin's 'not true' disputes it).
-        self.admin("jadavil_events.php", {"id": eid, "status": "clear", "note": ""})
+        self.admin("jadavil_events.php", {"id": eid, "status": "clear", "note": ""}, query=f"?q={eid}")
         self.assertEqual(self.ev(eid)["status"], "disputed")
         self.assertEqual(self.log_actions()[-3:], ["event.override", "event.override", "event.override_clear"])
         # Removed -> verified directly also brings it back.
-        self.admin("jadavil_events.php", {"id": eid, "status": "removed", "note": ""})
-        self.admin("jadavil_events.php", {"id": eid, "status": "verified", "note": ""})
+        self.admin("jadavil_events.php", {"id": eid, "status": "removed", "note": ""}, query=f"?q={eid}")
+        self.admin("jadavil_events.php", {"id": eid, "status": "verified", "note": ""}, query=f"?q={eid}")
         self.assertEqual(self.ev(eid)["status"], "verified")
-        self.admin("jadavil_events.php", {"id": eid, "status": "clear", "note": ""})
+        self.admin("jadavil_events.php", {"id": eid, "status": "clear", "note": ""}, query=f"?q={eid}")
 
     def test_74_admin_reader_reverse(self):
         eid = self.rules_setup()

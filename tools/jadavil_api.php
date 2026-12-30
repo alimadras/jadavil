@@ -175,6 +175,8 @@ require_once __DIR__ . '/admin/_jadavil_auth.php';
 require_once __DIR__ . '/admin/_jadavil_engage.php';
 require_once __DIR__ . '/admin/_jadavil_leaderboard.php';
 require_once __DIR__ . '/admin/_jadavil_rules.php';
+require_once __DIR__ . '/admin/_jadavil_corrections.php';
+require_once __DIR__ . '/admin/_jadavil_chronology.php';
 require_once __DIR__ . '/admin/_jadavil_timeline.php';
 require_once __DIR__ . '/admin/_jadavil_submit.php';
 require_once __DIR__ . '/admin/_jadavil_support.php';
@@ -214,7 +216,8 @@ try {
                   'jdv_profiles', 'jdv_engagements', 'jdv_points_ledger', 'jdv_event_stats',
                   'jdv_leaderboard_cache', 'jdv_event_rules', 'jdv_votes', 'jdv_flags', 'jdv_admin_log',
                   'jdv_submissions', 'jdv_support', 'jdv_access_requests', 'jdv_play_purchases',
-                  'jdv_support_refunds', 'jdv_guests'] as $t) {
+                  'jdv_support_refunds', 'jdv_guests', 'jdv_event_corrections', 'jdv_decisions',
+                  'jdv_topics', 'jdv_event_topics', 'jdv_event_links', 'jdv_grants'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
@@ -455,6 +458,28 @@ try {
             'categories' => in_enum_list($body, 'categories', CANDIDATE_CATEGORIES),
             'sections' => in_enum_list($body, 'sections', ['general', 'fatimid']),
         ], current_user_row()));
+    }
+
+    case 'recent': {
+        ok(events_recent([
+            'limit' => in_int($body, 'limit', 1, 300, 150),
+            'sections' => in_enum_list($body, 'sections', ['general', 'fatimid']),
+        ], current_user_row()));
+    }
+
+    case 'chronology':
+        ok(jdv_chronology(current_user_row(), in_int($body, 'event_id', 1, PHP_INT_MAX),
+                          in_int($body, 'per_side', 0, 10, 3)));
+
+    case 'thread': {
+        $kind = $body['kind'] ?? null;
+        if (!in_array($kind, ['topic', 'person', 'readers'], true)) fail(400, 'field:kind');
+        ok(jdv_thread_full(current_user_row(), $kind, in_int($body, 'id', 1, PHP_INT_MAX)));
+    }
+
+    case 'rebuildTopics': {
+        require_admin();
+        ok(jdv_rebuild_topics_batch(in_int($body, 'after_id', 0, PHP_INT_MAX, 0), in_int($body, 'limit', 1, 2000, 500)));
     }
 
     case 'event': {

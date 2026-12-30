@@ -7,6 +7,13 @@ require_once __DIR__ . '/_jadavil_admin_layout.php';
 $actor = jdv_admin_actor();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     jdv_csrf_check();
+    if (($_POST['action'] ?? '') === 'grant') {
+        $uid = (int)($_POST['user_id'] ?? 0);
+        $pts = (int)($_POST['points'] ?? 0);
+        $gid = jdv_admin_grant($actor, $uid, $pts, (string)($_POST['note'] ?? ''));
+        jdv_flash($gid !== null ? 'ok' : 'err', $gid !== null ? "Gave $pts point(s)." : 'Not given: points 1–' . GRANT_MAX . ' and a note are needed.');
+        jdv_redirect('jadavil_readers.php?id=' . $uid);
+    }
     [$n, $pts] = jdv_admin_reverse($actor, jdv_post_ids());
     jdv_flash($n > 0 ? 'ok' : 'err', "Reversed $n engagement(s), took back $pts point(s).");
     jdv_redirect('jadavil_readers.php');
@@ -41,6 +48,23 @@ jdv_admin_head('Readers', 'readers');
     <div class="card"><div class="muted">By kind</div>
       <?php foreach ($d['by_kind'] as $k): ?><div><?= h($k['kind']) ?>: <?= (int)$k['points'] ?> <span class="muted">(<?= (int)$k['n'] ?>)</span></div><?php endforeach; ?></div>
   </div>
+  <h3>Give points for contributed data</h3>
+  <p class="muted">For a book, a sheet or a list the editors used. The reader sees the note in My contributions; the points count on the leaderboard.</p>
+  <form method="post" class="toolbar">
+    <?= jdv_csrf_field() ?><input type="hidden" name="action" value="grant"><input type="hidden" name="user_id" value="<?= (int)$r['id'] ?>">
+    <input type="number" name="points" min="1" max="<?= GRANT_MAX ?>" placeholder="Points" required>
+    <input type="text" name="note" maxlength="500" size="60" placeholder="What for (shown to the reader)" required>
+    <button class="btn primary">Give points</button>
+  </form>
+  <?php if ($d['grants']): ?>
+    <table>
+      <tr><th>When</th><th>Points</th><th>What for</th><th>By</th></tr>
+      <?php foreach ($d['grants'] as $gr): ?>
+        <tr><td class="muted"><?= h($gr['created_at']) ?></td><td><?= (int)$gr['points'] ?></td><td><?= h($gr['note']) ?></td><td class="muted"><?= h($gr['actor']) ?></td></tr>
+      <?php endforeach; ?>
+    </table>
+  <?php endif; ?>
+  <h3>Engagements</h3>
   <form method="post">
     <?= jdv_csrf_field() ?>
     <div class="toolbar">

@@ -19,16 +19,24 @@ const JDV_RULES = [
         'base' => 1.0, 'per_point' => 0.002, 'per_day' => 0.01, 'max' => 5.0,
     ],
     // Verified: enough weight and mostly "true". Disputed: enough weight and
-    // a large "not true" share, or an other date that passed.
+    // a large "not true" share (verdicts come only from older apps now:
+    // readers correct an event instead, see 'correction').
     // Every published event is verified; it turns disputed when readers'
     // "not true" weight reaches min_weight and disputed_ratio of all verdicts.
     'verdict' => ['min_weight' => 3.0, 'disputed_ratio' => 0.40],
     // A witness counts as a "true" verdict at this share of their weight,
     // unless they also said "not true".
     'witness_factor' => 1.0,
-    // An other date shows on the card once its supporters (proposers of the
-    // same date + readers who agree) weigh this much.
+    // Older apps' "other date" (now a date correction, see below).
     'alt_date' => ['min_weight' => 3.0],
+    // A correction (title, date or place) is applied to the event once
+    // everyone behind the same value (proposers + readers who agree, each
+    // once) weighs this much; each proposer then earns applied_bonus once.
+    // An editor's accept / reject wins (_jadavil_corrections.php).
+    'correction' => ['min_weight' => 3.0, 'applied_bonus' => 15],
+    // A story link between two events shows in their chronology at this
+    // weight (_jadavil_chronology.php).
+    'link' => ['min_weight' => 2.0, 'applied_bonus' => 5],
     // A translation becomes the one readers see once other readers' votes
     // weigh this much (the author's own does not count); best one wins.
     'translation' => ['min_weight' => 2.0, 'promotion_bonus' => 10],
@@ -122,7 +130,7 @@ function jdv_apply_rules(int $eventId): string {
     $all = db()->prepare(
         "SELECT id, user_id, kind, ukey, score, body, lang, alt_jdn, extra, status
            FROM jdv_engagements WHERE event_id = ? AND status = 'visible'
-            AND kind IN ('verdict', 'witness', 'translation', 'alt_date')");
+            AND kind IN ('verdict', 'witness', 'translation')");
     $all->bind_param('i', $eventId);
     $rows = fetch_all($all);
     $weights = jdv_weights(array_column($rows, 'user_id'));
@@ -145,33 +153,8 @@ function jdv_apply_rules(int $eventId): string {
         }
     }
 
-    // ---- other dates: group by date, support = proposers + agreeing votes ----
-    $groups = [];
-    $altIds = [];
-    foreach ($rows as $r) {
-        if ($r['kind'] !== 'alt_date') continue;
-        $altIds[] = (int)$r['id'];
-        $extra = json_decode((string)$r['extra'], true) ?: [];
-        $g = &$groups[$r['ukey']];
-        $g['users'][(int)$r['user_id']] = true;
-        $g['ids'][] = (int)$r['id'];
-        $g['date'] = $extra['date'] ?? null;
-        if (isset($extra['source'])) $g['sources'][] = $extra['source'];
-        unset($g);
-    }
-    $altVotes = jdv_vote_support($altIds);
-    $altPassed = false;
-    $shownAlt = [];
-    foreach ($groups as $ukey => $g) {
-        $support = 0.0;
-        foreach (array_keys($g['users']) as $uid) $support += $weights[$uid];
-        foreach ($g['ids'] as $id) $support += $altVotes[$id] ?? 0.0;
-        if ($support >= JDV_RULES['alt_date']['min_weight']) {
-            $altPassed = true;
-            $shownAlt[] = ['ukey' => (string)$ukey, 'date' => $g['date'], 'sources' => array_slice($g['sources'] ?? [], 0, 5),
-                           'support' => round($support, 2)];
-        }
-    }
+    // ---- corrections (title, date, place; older apps' other dates) ----
+    $corrected = jdv_apply_corrections($eventId);
 
     // ---- translations: per language, best promoted one ----
     $trIds = [];
@@ -214,8 +197,6 @@ function jdv_apply_rules(int $eventId): string {
         $status = $rules['override_status'];
     } elseif ($total >= $v['min_weight'] && $false / $total >= $v['disputed_ratio']) {
         $status = 'disputed';
-    } elseif ($altPassed) {
-        $status = 'disputed';
     } else {
         // Verified by default: true until shown untrue.
         $status = 'verified';
@@ -225,11 +206,12 @@ function jdv_apply_rules(int $eventId): string {
     $trJson = jdv_json(array_map(function ($b) {
         return ['title' => $b['title'], 'summary' => $b['summary']];
     }, $best));
-    $altJson = jdv_json(array_map(function ($a) { unset($a['ukey']); return $a; }, $shownAlt));
+    // Other dates are corrections now: a passed one is the event's date.
+    $altJson = '[]';
     $prev = db()->prepare("SELECT translations, alt_dates FROM jdv_event_rules WHERE event_id = ?");
     $prev->bind_param('i', $eventId);
     $p = fetch_one($prev);
-    $changed = $status !== $current || $p['translations'] !== $trJson || $p['alt_dates'] !== $altJson;
+    $changed = $corrected || $status !== $current || $p['translations'] !== $trJson || $p['alt_dates'] !== $altJson;
     $up = db()->prepare(
         "UPDATE jdv_event_rules SET true_weight = ?, false_weight = ?, translations = ?, alt_dates = ?,
                 computed_at = UTC_TIMESTAMP() WHERE event_id = ?");
@@ -259,7 +241,8 @@ function jdv_engagement_row(int $id): ?array {
 function jdv_vote(array $user, int $engagementId, bool $value): array {
     $uid = (int)$user['id'];
     $g = jdv_engagement_row($engagementId);
-    if ($g === null || !in_array($g['kind'], ['translation', 'alt_date'], true) || $g['status'] !== 'visible') {
+    if ($g === null || !in_array($g['kind'], ['translation', 'alt_date', 'correction', 'link'], true)
+        || $g['status'] !== 'visible') {
         fail(404, 'not_found');
     }
     try {
@@ -279,6 +262,7 @@ function jdv_vote(array $user, int $engagementId, bool $value): array {
         $stmt->execute();
         $stmt->close();
         $points = $value ? jdv_award($uid, 'vote', (int)$g['event_id'], $engagementId, 'v' . $uid, POINT_RULES['vote']['base']) : 0;
+        if ($g['kind'] === 'link') jdv_apply_link_for($engagementId);
         $status = jdv_apply_rules((int)$g['event_id']);
         db()->commit();
     } catch (Throwable $e) {
@@ -342,7 +326,7 @@ function jdv_proposals(?array $user, int $eventId): array {
                 (SELECT v.value FROM jdv_votes v WHERE v.engagement_id = g.id AND v.user_id = ?) AS my_vote
            FROM jdv_engagements g JOIN users u ON u.id = g.user_id
            LEFT JOIN jdv_profiles p ON p.user_id = g.user_id
-          WHERE g.event_id = ? AND g.kind IN ('translation', 'alt_date') AND g.status = 'visible'
+          WHERE g.event_id = ? AND g.kind IN ('translation', 'alt_date', 'correction') AND g.status = 'visible'
           ORDER BY g.id");
     $stmt->bind_param('ii', $uid, $eventId);
     $rows = fetch_all($stmt);
@@ -364,7 +348,9 @@ function jdv_proposals(?array $user, int $eventId): array {
             'support' => round($support[(int)$r['id']] ?? 0.0, 2),
             'created_at' => $r['created_at'],
         ];
-        if ($r['kind'] === 'translation') {
+        if ($r['kind'] === 'correction') {
+            continue;  // listed by jdv_correction_proposals
+        } elseif ($r['kind'] === 'translation') {
             $t = $shown[$r['lang']] ?? null;
             $translations[] = $base + ['lang' => $r['lang'], 'title' => $r['body'], 'summary' => $extra['summary'] ?? null,
                 'shown' => $t !== null && $t['title'] === $r['body'],
@@ -376,5 +362,7 @@ function jdv_proposals(?array $user, int $eventId): array {
         }
     }
     return ['translations' => $translations, 'alt_dates' => $alt,
+            'corrections' => jdv_correction_proposals($eventId, $uid, $rows),
+            'links' => jdv_link_proposals($user, $eventId),
             'my_weight' => $user === null ? null : round(jdv_weight($uid), 2)];
 }
