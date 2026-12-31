@@ -156,7 +156,7 @@ void main() {
           return ok({
             'people': [
               if ((body['q'] as String).toLowerCase().contains('muizz'))
-                {'id': 41, 'name': 'Al-Muizz', 'description': 'Fatimid caliph', 'events': 7},
+                {'id': 41, 'name': 'Al-Muizz', 'description': 'Fatimi caliph', 'events': 7},
             ],
           });
         case 'engage':
@@ -378,7 +378,7 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('person_query')), 'muizz');
     await tester.tap(find.byKey(const ValueKey('person_search')));
     await tester.pumpAndSettle();
-    expect(find.text('Fatimid caliph · 7 events'), findsOneWidget);
+    expect(find.text('Fatimi caliph · 7 events'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('person_pick_41')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
@@ -400,12 +400,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('person_new')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('corr_person')), 'Jawhar al-Siqilli');
-    await tester.enterText(find.byKey(const ValueKey('corr_person_desc')), 'Fatimid general');
+    await tester.enterText(find.byKey(const ValueKey('corr_person_desc')), 'Fatimi general');
     await tester.ensureVisible(find.byKey(const ValueKey('corr_save')));
     await tester.tap(find.byKey(const ValueKey('corr_save')));
     await tester.pumpAndSettle();
     sent = (requests.lastWhere((q) => q['op'] == 'engage')['items'] as List).single as Map;
-    expect(sent['person'], {'name': 'Jawhar al-Siqilli', 'description': 'Fatimid general'});
+    expect(sent['person'], {'name': 'Jawhar al-Siqilli', 'description': 'Fatimi general'});
     // One local row per person.
     expect((await DBHelper.instance.mine(37)).keys,
         containsAll(['37:correction:person:41', '37:correction:person:n:jawhar al-siqilli']));
@@ -499,7 +499,7 @@ void main() {
     final withAdded = {
       ...base,
       'people': [
-        {'id': 41, 'name': 'Al-Muizz', 'description': 'Fatimid caliph',
+        {'id': 41, 'name': 'Al-Muizz', 'description': 'Fatimi caliph',
          'added': {'sources': [{'title': 'Itti\'az'}], 'support': 3.4, 'by_admin': false}},
       ],
     };
@@ -509,7 +509,7 @@ void main() {
     expect(HistEvent.fromJson(jsonDecode(jsonEncode(e.toJson())) as Map<String, dynamic>).people.single.added, isNotNull);
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: EventDetailPage(event: e)));
     await tester.pumpAndSettle();
-    expect(find.text('Fatimid caliph · added by readers · source: Itti\'az'), findsOneWidget);
+    expect(find.text('Fatimi caliph · added by readers · source: Itti\'az'), findsOneWidget);
   });
 
   testWidgets('My contributions shows the editors\' points for contributed data', (tester) async {

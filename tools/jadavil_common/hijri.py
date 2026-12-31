@@ -7,7 +7,7 @@ other.
 * Every date is anchored on an integer Julian Day Number (JDN).
 * Western dates: Julian before 15 Oct 1582 (JDN 2299161), Gregorian from
   then on. Years are astronomical (1 BCE = 0, 2 BCE = -1).
-* Hijri: tabular Misri / Fatimid calendar (leap years 2,5,8,10,13,16,19,21,
+* Hijri: tabular Misri / Fatimi calendar (leap years 2,5,8,10,13,16,19,21,
   24,27,29 of the 30-year cycle) with the astronomical (Thursday) epoch,
   JDN 1948439. Year <= 0 is before the Hijra.
 

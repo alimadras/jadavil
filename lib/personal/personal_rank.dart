@@ -111,7 +111,7 @@ double _tanh(double x) {
   return (e2 - 1) / (e2 + 1);
 }
 
-/// The day's events for the "Most relevant" tiles: **every Fatimid event
+/// The day's events for the "Most relevant" tiles: **every Fatimi event
 /// first** (for a reader with access; they are never cut), then the best
 /// [count] others by [personalScore]. Ties by id. [except] is the card in view.
 List<HistEvent> personalTop(

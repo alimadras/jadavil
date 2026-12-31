@@ -1,5 +1,5 @@
 <?php
-// Jadavil admin: requests for the gated Fatimid history section.
+// Jadavil admin: requests for the gated Fatimi history section.
 // The editor checks each ITS ID (and Jamea TR number) by hand, outside the
 // app, then approves or rejects. This is the only page that decrypts them;
 // it sends no-store, and the numbers stay folded until clicked.
@@ -21,9 +21,9 @@ if (!in_array($status, ACCESS_STATUSES, true)) $status = 'pending';
 $offset = max(0, (int)($_GET['o'] ?? 0));
 $counts = jdv_access_counts();
 $rows = jdv_access_admin_list($status, ADMIN_PAGE, $offset);
-jdv_admin_head('Fatimid access', 'access');
+jdv_admin_head('Fatimi access', 'access');
 ?>
-<h2>Fatimid history access</h2>
+<h2>Fatimi history access</h2>
 <?php if (jdv_access_key() === null): ?>
   <div class="flash err">$JADAVIL_ACCESS_KEY is not set in db_config.php: readers cannot send requests, and stored numbers cannot be read.</div>
 <?php endif; ?>
@@ -38,7 +38,7 @@ jdv_admin_head('Fatimid access', 'access');
   <?php if ($status === 'pending' || $status === 'approved'): ?>
   <div class="toolbar">
     <?php if ($status === 'pending'): ?>
-      <button class="btn primary" name="action" value="approve" onclick="return confirm('Approve the selected readers? They will see the Fatimid section.')">Approve selected</button>
+      <button class="btn primary" name="action" value="approve" onclick="return confirm('Approve the selected readers? They will see the Fatimi section.')">Approve selected</button>
       <button class="btn danger" name="action" value="reject" onclick="return confirm('Reject the selected requests? Their numbers will be deleted.')">Reject selected</button>
     <?php else: ?>
       <button class="btn danger" name="action" value="revoke" onclick="return confirm('Revoke access for the selected readers? Their numbers will be deleted.')">Revoke selected</button>

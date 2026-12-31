@@ -1990,7 +1990,7 @@ class ApiTest(unittest.TestCase):
         finally:
             self.sql("DELETE FROM jdv_seed_candidates WHERE origin = 'horizons' AND status = 'new'")
 
-    # ---- gated Fatimid section (Phase 8) ----
+    # ---- gated Fatimi section (Phase 8) ----
 
     def access(self, token, **body):
         return self.call(dict({"op": "requestFatimidAccess"}, **body), token=token)
@@ -2174,7 +2174,7 @@ class ApiTest(unittest.TestCase):
             self.assertTrue(all(e["section"] == "fatimid" for e in only))
             jdn = int(ev["jdn"])
             items = self.range_(jdn - 4000, jdn + 4000, token=self.T10, limit=50)["items"]
-            self.assertEqual(items[0]["id"], gated, "Fatimid history first")
+            self.assertEqual(items[0]["id"], gated, "Fatimi history first")
         finally:
             self.sql(f"UPDATE jdv_events SET section='general' WHERE id={gated}; UPDATE jdv_profiles SET fatimid_access='none';")
 

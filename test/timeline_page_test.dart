@@ -12,6 +12,7 @@ import 'package:jadavil/pages/timeline.dart';
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/calendar_service.dart';
 import 'package:jadavil/services/dbhelper.dart';
+import 'package:jadavil/services/engagement_service.dart';
 import 'package:jadavil/services/reading_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/services/timeline_service.dart';
@@ -29,7 +30,11 @@ void main() {
      'precision': 'day', 'relevance': 0.2, 'selected': false, 'status': 'pending',
      'place': {'name': 'Herat', 'country': 'Afghanistan', 'region': 'Asia'}},
   ];
+  final fatimi = {'id': 3, 'category': 'event', 'title': 'Jamea at Surat', 'jdn': siege + 5, 'year': 1453,
+      'precision': 'day', 'relevance': 0.5, 'selected': false, 'status': 'verified', 'section': 'fatimid',
+      'place': {'name': 'Surat', 'country': 'India', 'region': 'Asia'}};
   late List<Map<String, dynamic>> requests;
+  late bool approved;
 
   http.Response ok(Map<String, Object?> b) => http.Response(jsonEncode({'ok': true, ...b}), 200,
       headers: {'content-type': 'application/json; charset=utf-8'});
@@ -42,6 +47,7 @@ void main() {
     AuthService.instance.resetForTest();
     TimelineService.instance.resetForTest();
     requests = [];
+    approved = false;
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
       final b = (jsonDecode(req.body) as Map).cast<String, dynamic>();
@@ -50,14 +56,23 @@ void main() {
         case 'range':
           final s = b['start_jdn'] as int, e = b['end_jdn'] as int;
           final regions = (b['regions'] as List?)?.cast<String>();
+          final sections = (b['sections'] as List?)?.cast<String>();
           return ok({
             'items': [
-              for (final i in items)
+              for (final i in [...items, if (approved) fatimi])
                 if ((i['jdn'] as int) >= s && (i['jdn'] as int) <= e &&
+                    (sections == null || sections.contains(i['section'] ?? 'general')) &&
                     (regions == null || regions.contains((i['place'] as Map)['region'])))
                   i
             ],
             'more': false,
+          });
+        case 'authGoogle':
+        case 'me':
+          return ok({
+            if (b['op'] == 'authGoogle') 'token': 'e' * 64,
+            'user': {'id': 2, 'display_name': 'Plain', 'points': 0,
+                     'fatimid_access': approved ? 'approved' : 'none'},
           });
         case 'placeFacets':
           return ok({
@@ -84,6 +99,7 @@ void main() {
 
   tearDown(() {
     SyncService.instance.apiKeyOverride = null;
+    AuthService.instance.resetForTest();
   });
 
   Future<void> pump(WidgetTester tester, double start, double end) async {
@@ -156,6 +172,7 @@ void main() {
 
   testWidgets('filters: lanes per region', (tester) async {
     await pump(tester, siege - 3.0, siege + 12.0);
+    expect(find.byKey(const ValueKey('tl_view')), findsNothing, reason: 'only approved readers have two histories');
     expect(find.text('A minor poet is born'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tl_filters')));
     await tester.pumpAndSettle();
@@ -180,5 +197,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ASIA'), findsNothing);
     expect(find.text('A minor poet is born'), findsNothing);
+  });
+
+  group('approved for the Fatimi section', () {
+    setUp(() async {
+      approved = true;
+      AuthService.instance.googleIdTokenOverride = () async => 'g';
+      await AuthService.instance.signInWithGoogle();
+      await EngagementService.instance.drain();
+    });
+
+    Set<String> rangeSections() => {
+          for (final r in requests)
+            if (r['op'] == 'range') '${r['sections']}',
+        };
+    double y(WidgetTester tester, String text) => tester.getTopLeft(find.text(text)).dy;
+
+    testWidgets('two timelines by default; Fatimi only; combined', (tester) async {
+      await pump(tester, siege - 3.0, siege + 12.0);
+      expect(find.text('FATIMI HISTORY'), findsOneWidget);
+      expect(find.text('OTHER HISTORY'), findsOneWidget);
+      expect(rangeSections(), {'[fatimid]', '[general]'});
+      expect(y(tester, 'Jamea at Surat'), lessThan(y(tester, 'OTHER HISTORY')));
+      expect(y(tester, 'Fall of Constantinople'), greaterThan(y(tester, 'OTHER HISTORY')));
+
+      await tester.tap(find.text('Fatimi only'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jamea at Surat'), findsOneWidget);
+      expect(find.text('Fall of Constantinople'), findsNothing);
+      expect(find.text('OTHER HISTORY'), findsNothing);
+
+      requests.clear();
+      await tester.tap(find.text('Combined'));
+      await tester.pumpAndSettle();
+      expect(rangeSections(), {'null'}, reason: 'one timeline of every section');
+      expect(find.text('Jamea at Surat'), findsOneWidget);
+      expect(find.text('Fall of Constantinople'), findsOneWidget);
+      expect(find.text('FATIMI HISTORY'), findsNothing);
+    });
+
+    testWidgets('by region: the other history splits, or the Fatimi one on its own', (tester) async {
+      await pump(tester, siege - 3.0, siege + 12.0);
+      await tester.tap(find.byKey(const ValueKey('tl_filters')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl_region_check_Europe')));
+      await tester.tap(find.byKey(const ValueKey('tl_region_check_Asia')));
+      await tester.tap(find.byKey(const ValueKey('tl_lanes')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tl_apply')));
+      await tester.pumpAndSettle();
+      expect(find.text('FATIMI HISTORY'), findsOneWidget);
+      expect(find.text('OTHER HISTORY'), findsNothing);
+      expect(y(tester, 'Jamea at Surat'), lessThan(y(tester, 'ASIA')), reason: 'the Fatimi timeline stays whole');
+      expect(y(tester, 'ASIA'), lessThan(y(tester, 'EUROPE')));
+
+      await tester.tap(find.text('Fatimi only'));
+      await tester.pumpAndSettle();
+      expect(find.text('FATIMI HISTORY'), findsNothing);
+      expect(y(tester, 'Jamea at Surat'), inExclusiveRange(y(tester, 'ASIA'), y(tester, 'EUROPE')));
+      expect(find.text('Fall of Constantinople'), findsNothing);
+    });
+
+    testWidgets('access ending goes back to one timeline', (tester) async {
+      await pump(tester, siege - 3.0, siege + 12.0);
+      expect(find.text('FATIMI HISTORY'), findsOneWidget);
+      approved = false;
+      await AuthService.instance.refreshUser();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('tl_view')), findsNothing);
+      expect(find.text('FATIMI HISTORY'), findsNothing);
+      expect(find.text('Jamea at Surat'), findsNothing);
+      expect(find.text('Fall of Constantinople'), findsOneWidget);
+    });
   });
 }

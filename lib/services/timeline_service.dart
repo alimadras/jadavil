@@ -18,7 +18,7 @@ class TimelineFilter {
   final Set<String> regions;
   final Set<String> countries;
 
-  /// One section only (the Fatimid history page); null = every section the
+  /// One section only (the Fatimi history page); null = every section the
   /// reader may see. The server narrows it; it never widens access.
   final String? section;
 

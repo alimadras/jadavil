@@ -2,7 +2,7 @@
 
 Turns the Horizons "jadwal" phpMyAdmin export (`jadwalmain`, `jplaces`,
 `jsources`, `jlanguages`) into seed candidates with origin `horizons`, all in
-the gated **Fatimid** section, for checking in the admin **Seed queue**
+the gated **Fatimi** section, for checking in the admin **Seed queue**
 (filter *Horizons jadwal*). Nothing is published by the import.
 
     python3 -I tools/horizons_import/import_horizons.py "horizons_data.sql" \

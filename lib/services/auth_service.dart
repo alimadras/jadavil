@@ -51,7 +51,7 @@ class AuthUser {
   final String fatimidAccess;
 
   /// A guest account on this phone (no Google / Apple yet): off the
-  /// leaderboard, no Fatimid request or support, light votes. Linking Google
+  /// leaderboard, no Fatimi request or support, light votes. Linking Google
   /// keeps the points.
   final bool guest;
 
@@ -315,7 +315,7 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether the reader may read the gated Fatimid section (the server
+  /// Whether the reader may read the gated Fatimi section (the server
   /// decides; this only drives the drawer and the local cache).
   bool get fatimidApproved => _user?.fatimidAccess == 'approved';
 

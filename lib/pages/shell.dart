@@ -23,7 +23,7 @@ import 'package:jadavil/widgets/linen_background.dart';
 
 /// Scaffold + AppBar (Hijri date pill + `?` help) + Drawer. Top-level
 /// sections live in an [IndexedStack] so each keeps its state; secondary
-/// pages are pushed. Later phases add drawer entries for Search, Fatimid
+/// pages are pushed. Later phases add drawer entries for Search, Fatimi
 /// History, My contributions, Leaderboard, Support, Submit event. The
 /// header shows the signed-in reader and their points; the last group has
 /// Sign in, or Account once signed in.
@@ -114,7 +114,7 @@ class _ShellState extends State<Shell> {
                 builder: (context, _) => _NavTile(
                   key: const ValueKey('nav_fatimid'),
                   icon: AuthService.instance.fatimidApproved ? Icons.menu_book_outlined : Icons.lock_outline,
-                  label: 'Fatimid history',
+                  label: 'Fatimi history',
                   selected: false,
                   onTap: () => _openPage(const FatimidPage()),
                 ),

@@ -47,7 +47,7 @@ class ThreadItem {
 
 /// Where a thread comes from: readers' story links, a shared Wikipedia
 /// topic (a war, a dynasty), a shared person, or a shared book / document
-/// (most of the Fatimid section's chronology).
+/// (most of the Fatimi section's chronology).
 enum ThreadKind {
   readers('readers'),
   topic('topic'),

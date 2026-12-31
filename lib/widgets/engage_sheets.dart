@@ -564,7 +564,7 @@ class _CorrectionFormState extends State<_CorrectionForm> {
                 key: const ValueKey('corr_person_desc'),
                 controller: _personDesc,
                 maxLength: 500,
-                decoration: const InputDecoration(labelText: 'Who they were (optional), e.g. "Fatimid general"'),
+                decoration: const InputDecoration(labelText: 'Who they were (optional), e.g. "Fatimi general"'),
               ),
             ],
           ),

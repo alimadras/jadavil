@@ -56,7 +56,7 @@ $JADAVIL_APPLE_OAUTH_CLIENT_IDS = ['com.musaaid.jadavil'];
 // License-tester purchases (no money) earn points only with this on; leave it off in production.
 // $JADAVIL_PLAY_ALLOW_TEST = false;
 
-// Fatimid section: key that encrypts ITS IDs and Jamea TR numbers in
+// Fatimi section: key that encrypts ITS IDs and Jamea TR numbers in
 // jdv_access_requests (64 hex = 32 bytes). Generate once:
 //   php -r 'echo bin2hex(random_bytes(32)), "\n";'
 // Keep a copy somewhere safe: without it the stored numbers cannot be read.

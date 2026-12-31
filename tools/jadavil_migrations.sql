@@ -424,7 +424,7 @@ CREATE TABLE IF NOT EXISTS jdv_support (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------
--- Migration 9: gated Fatimid history section (Phase 8).
+-- Migration 9: gated Fatimi history section (Phase 8).
 --
 -- One access request per reader. The ITS ID and Jamea TR number are stored
 -- only here, encrypted (AES-256-GCM, key $JADAVIL_ACCESS_KEY in db_config.php,
@@ -590,7 +590,7 @@ CREATE TABLE IF NOT EXISTS jdv_grants (
 -- Uyun al-Akhbar, a Risalah Ramadaniyya, ...) or the same parsed document
 -- (kind 'document') form a chronology thread, like a shared topic. Built
 -- from jdv_sources on promote and by rebuildTopics. Wikipedia rows have
--- neither kind, so this is mostly the Fatimid section's chronology.
+-- neither kind, so this is mostly the Fatimi section's chronology.
 
 CREATE TABLE IF NOT EXISTS jdv_source_threads (
   id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

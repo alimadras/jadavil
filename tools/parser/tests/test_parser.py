@@ -15,7 +15,7 @@ from readers import read_any
 
 CHRONOLOGY = """A short chronology
 
-The Fatimid caliphate was proclaimed in Raqqada in 297 AH (909 CE). Imam al-Mahdi Billah entered the city on 20 Rabi al-Akhir 297 AH.
+The Fatimi caliphate was proclaimed in Raqqada in 297 AH (909 CE). Imam al-Mahdi Billah entered the city on 20 Rabi al-Akhir 297 AH.
 
 Imam al-Mustansir Billah died on 18 Zilhaj 487 AH in Cairo. He had ruled for sixty years.
 
@@ -91,7 +91,7 @@ class ProseTest(unittest.TestCase):
         p.write_text(CHRONOLOGY, encoding="utf-8")
         rows, report, _ = run([p])
         by = {r["title"]: r for r in rows}
-        r = by["The Fatimid caliphate was proclaimed in Raqqada"]
+        r = by["The Fatimi caliphate was proclaimed in Raqqada"]
         self.assertEqual((r["date"]["calendar_origin"], r["date"]["precision"]), ("hijri", "year"),
                          "297 AH (909 CE) is one candidate, kept in Hijri")
         self.assertEqual(r["date"]["hijri"], {"y": 297, "m": 1, "d": 1})

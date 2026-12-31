@@ -74,7 +74,7 @@ class AboutPage extends StatelessWidget {
                   body:
                       'Amiri typeface © Khaled Hosny — licensed under the SIL '
                       'Open Font License 1.1. Hijri dates follow the Misri '
-                      '(Fatimid) tabular calendar. Events drawn from Wikipedia '
+                      '(Fatimi) tabular calendar. Events drawn from Wikipedia '
                       'are used under CC BY-SA and credited on each card.',
                 ),
                 const _Section(

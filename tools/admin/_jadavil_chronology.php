@@ -413,7 +413,7 @@ function jdv_chronology(?array $user, int $eventId, int $perSide, bool $withSour
                             jdv_thread_member_ids('topic', (int)$r['id']), $eventId, $user, $perSide);
             if ($t !== null) $threads[] = $t;
         }
-        // The books it comes from: for the Fatimid section, its main chronology.
+        // The books it comes from: for the Fatimi section, its main chronology.
         // Only for apps that know the kind (older ones would open it as a topic).
         $stmt = !$withSources ? null : db()->prepare(
             "SELECT st.id, st.title, st.original, st.author

@@ -4,7 +4,7 @@
 // tested against test/fixtures/calendar_vectors.json (CI: server tests).
 //
 // JDN anchored. Western: Julian before 1582-10-15 (JDN 2299161), Gregorian
-// after; astronomical years (1 BCE = 0). Hijri: tabular Misri / Fatimid
+// after; astronomical years (1 BCE = 0). Hijri: tabular Misri / Fatimi
 // (leap years 2,5,8,10,13,16,19,21,24,27,29), astronomical epoch 1948439.
 
 declare(strict_types=1);

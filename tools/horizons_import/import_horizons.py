@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn the Horizons "jadwal" export (phpMyAdmin .sql dump of jadwalmain,
 jplaces, jsources, jlanguages) into Jadavil seed candidates, origin
-`horizons`, all in the gated Fatimid section.
+`horizons`, all in the gated Fatimi section.
 
     python3 -I tools/horizons_import/import_horizons.py horizons_data.sql \
         --out candidates.jsonl --review review.csv [--upload]

@@ -37,7 +37,7 @@ lib/data/onboarding_slides.dart
 lib/data/point_rules.dart        single table of action -> points (tunable in one place)
 lib/models/event.dart            HistEvent, Person, Source, AltDate, Translation, Comment, Verdict
 lib/calendar/hijri.dart          Gregorian<->Hijri conversion (pure Dart, unit-tested)
-lib/pages/shell.dart             Drawer: Today · Timeline · Search · Fatimid History (gated) · My contributions · Leaderboard · Support · Submit event · About · Help · Sign in
+lib/pages/shell.dart             Drawer: Today · Timeline · Search · Fatimi History (gated) · My contributions · Leaderboard · Support · Submit event · About · Help · Sign in
 lib/pages/today.dart             swipeable PageView of cards for today's day+month (toggle Greg/Hijri "today")
 lib/pages/event_detail.dart      full card + engagement tabs
 lib/pages/timeline.dart          zoomable timeline (see below)
@@ -102,7 +102,7 @@ Points are **awarded server-side only**: the client shows an optimistic value an
 - Performance: the LOD calculation is a pure function (`timeline_lod.dart`), unit-tested, and runs per frame only on the cached in-range list.
 
 ### Hijri calendar (`lib/calendar/hijri.dart`)
-Pure-Dart JDN ↔ Hijri conversion. The default is the **tabular (Misri/Fatimid) arithmetic calendar**, which Lisaan al-Dawah users follow; an Umm al-Qura option is planned for later. A user setting chooses the calendar, plus a ±day adjustment. Tests cover known date pairs.
+Pure-Dart JDN ↔ Hijri conversion. The default is the **tabular (Misri/Fatimi) arithmetic calendar**, which Lisaan al-Dawah users follow; an Umm al-Qura option is planned for later. A user setting chooses the calendar, plus a ±day adjustment. Tests cover known date pairs.
 
 ### Leaderboard (`lib/pages/leaderboard.dart`)
 - Tabs: **All-time · This month · This week**, plus a filter by contribution type (translators, verifiers, supporters). The top 100 are listed, and the signed-in user's own rank row is pinned at the bottom if they fall outside it.
@@ -110,16 +110,16 @@ Pure-Dart JDN ↔ Hijri conversion. The default is the **tabular (Misri/Fatimid)
 - Privacy: users choose a public alias or hide from the board (`users.leaderboard_visible`, `users.alias`). The board shows nothing else about the user.
 - Server: `op: leaderboard {period, kind, limit}` aggregates `points_ledger` by `created_at` window, cached in a `leaderboard_cache` table recomputed at most every 10 minutes.
 
-### Gated Fatimid history section
-- Every event gets a `section` field (`general` | `fatimid`). Fatimid events are **filtered server-side**: `today`, `eventsRange`, `search`, `event` and `refresh` never return `section='fatimid'` rows unless the bearer user has `fatimid_access='approved'`. The client never receives gated content it isn't entitled to.
-- Drawer entry **Fatimid History** (lock icon) opens `lib/pages/fatimid_access.dart` if the user isn't approved, otherwise `lib/pages/fatimid_home.dart`. The home page reuses Today, Timeline and EventCard with a `section` parameter.
+### Gated Fatimi history section
+- Every event gets a `section` field (`general` | `fatimid`). Fatimi events are **filtered server-side**: `today`, `eventsRange`, `search`, `event` and `refresh` never return `section='fatimid'` rows unless the bearer user has `fatimid_access='approved'`. The client never receives gated content it isn't entitled to.
+- Drawer entry **Fatimi History** (lock icon) opens `lib/pages/fatimid_access.dart` if the user isn't approved, otherwise `lib/pages/fatimid_home.dart`. The home page reuses Today, Timeline and EventCard with a `section` parameter.
 - Access request form (signed-in users only):
   - ITS ID, 8 digits, validated with a regex.
   - "I am a Jamea alumnus" toggle. When it is on, the Jamea TR number is required.
   - Optional note.
 - Submitting the form sends `op: requestFatimidAccess`, which sets the status to `pending`. The page then shows "Pending manual verification".
 - Admin page `tools/admin/jadavil_access.php` lists pending requests. The admin verifies them manually outside the app, then approves or rejects with a note. The user picks up the change on the next `me` refresh (`AuthUser.fatimidAccess`).
-- Data handling: the ITS ID and TR number are sensitive community identifiers. They are stored only in a separate `access_requests` table, encrypted at rest with a key in `db_config.php` (`openssl_encrypt`), and readable only by the admin page. They are never returned by any API op, never logged, and never stored on the device. Revoking access purges the locally cached Fatimid rows on the next sync (`DBHelper.purgeSection('fatimid')`).
+- Data handling: the ITS ID and TR number are sensitive community identifiers. They are stored only in a separate `access_requests` table, encrypted at rest with a key in `db_config.php` (`openssl_encrypt`), and readable only by the admin page. They are never returned by any API op, never logged, and never stored on the device. Revoking access purges the locally cached Fatimi rows on the next sync (`DBHelper.purgeSection('fatimid')`).
 - Engagement and points work the same inside the section. Its leaderboard is filterable as a section tab.
 
 ### Document → event parser (seed pipeline)
@@ -188,7 +188,7 @@ MySQL tables mirroring the above, plus `users` (reuse the auth tables if shared,
 5. Zoomable timeline with relevance LOD.
 6. Support page (mock IAP), submit-event flow, full leaderboard (periods, kinds, aliases).
 7. Document parser CLI + `seed_candidates` staging + admin verification/seed page.
-8. Gated Fatimid section: `section` field + server-side filtering, access request flow, encrypted `access_requests`, admin approval page.
+8. Gated Fatimi section: `section` field + server-side filtering, access request flow, encrypted `access_requests`, admin approval page.
 9. Real Play Billing (later).
 
 ## Verification

@@ -229,7 +229,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(current(tester), top, reason: 'the tapped tile is now the main card');
   });
-  testWidgets('deck: every event of the day can be marked; tiles show the top 20; Fatimid only', (tester) async {
+  testWidgets('deck: every event of the day can be marked; tiles show the top 20; Fatimi only', (tester) async {
     final base = fixture.firstWhere((e) => (e['date'] as Map)['recurring'] != true);
     extra = [
       for (var i = 0; i < 25; i++)
@@ -246,8 +246,8 @@ void main() {
     final tiles = tester.widget<TopRelevantStrip>(find.byType(TopRelevantStrip)).events;
     final here = current(tester);
     final fatimidTiles = fatimidIds.where((id) => id != here).length;
-    expect(tiles.length, 20 + fatimidTiles, reason: 'every Fatimid event, then the top 20');
-    expect(tiles.take(fatimidTiles).every((e) => e.section == 'fatimid'), isTrue, reason: 'Fatimid first');
+    expect(tiles.length, 20 + fatimidTiles, reason: 'every Fatimi event, then the top 20');
+    expect(tiles.take(fatimidTiles).every((e) => e.section == 'fatimid'), isTrue, reason: 'Fatimi first');
 
     await tester.tap(find.byKey(const ValueKey('today_fatimid_only')));
     await tester.pumpAndSettle();
@@ -272,7 +272,7 @@ void main() {
     expect(find.byKey(const ValueKey('latest_card_9000')), findsOneWidget);
   });
 
-  testWidgets('no Fatimid chip without access', (tester) async {
+  testWidgets('no Fatimi chip without access', (tester) async {
     await pumpDeck(tester);
     expect(find.byKey(const ValueKey('today_fatimid_only')), findsNothing);
   });

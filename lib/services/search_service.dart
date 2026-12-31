@@ -63,7 +63,7 @@ class SearchQuery {
           if (month != null) 'month $month',
           if (year != null) year! < 0 ? '${-year!} ${hijri ? 'BH' : 'BCE'}' : '$year${hijri ? ' AH' : ''}',
         ].join(' '),
-      if (fatimidOnly) 'Fatimid only',
+      if (fatimidOnly) 'Fatimi only',
     ];
     return parts.join(' · ');
   }

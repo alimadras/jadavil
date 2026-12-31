@@ -73,10 +73,10 @@ class TimelineItem {
   }
 }
 
-/// The server's order: Fatimid first, then relevance desc, selected, id. The level of
+/// The server's order: Fatimi first, then relevance desc, selected, id. The level of
 /// detail depends on both sides agreeing, so keep them in step.
 int compareTimelineItems(TimelineItem a, TimelineItem b) {
-  // Fatimid history first (only approved readers ever have such rows), so a
+  // Fatimi history first (only approved readers ever have such rows), so a
   // more famous general event never hides it when zoomed out.
   final fa = a.section == 'fatimid', fb = b.section == 'fatimid';
   if (fa != fb) return fa ? -1 : 1;

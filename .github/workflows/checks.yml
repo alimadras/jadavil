@@ -49,7 +49,7 @@ jobs:
             run: flutter test --timeout 30s test/support_submit_test.dart
           - name: timeline
             run: flutter test --timeout 60s test/timeline_lod_test.dart test/timeline_page_test.dart
-          - name: fatimid section
+          - name: fatimi section
             run: flutter test --timeout 30s test/fatimid_test.dart
           - name: play billing
             run: flutter test --timeout 30s test/billing_test.dart

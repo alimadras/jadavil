@@ -313,7 +313,7 @@ class DBHelper {
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  /// The reader's sections changed (Fatimid access granted or ended):
+  /// The reader's sections changed (Fatimi access granted or ended):
   /// drop the cached rows of [section] (when access ended) and forget which
   /// days were fetched, so every day is asked for again with the new access.
   Future<void> resetSections({String? purge}) async {

@@ -37,7 +37,7 @@ import 'package:jadavil/widgets/year_scrubber.dart';
 class Today extends StatefulWidget {
   const Today({super.key, this.section});
 
-  /// Only this section's cards (the Fatimid history page). The day's cache
+  /// Only this section's cards (the Fatimi history page). The day's cache
   /// holds every section the reader may see; this narrows it on the device.
   final String? section;
 
@@ -56,7 +56,7 @@ class _TodayState extends State<Today> {
   Map<int, int> _marks = const {};
   bool _listView = false;
 
-  /// Only the gated Fatimid events (approved readers, main Today page).
+  /// Only the gated Fatimi events (approved readers, main Today page).
   bool _fatimidOnly = false;
 
   /// How many of the day's most relevant events the small tiles show.
@@ -223,7 +223,7 @@ class _TodayState extends State<Today> {
   bool get _fatimidFilter =>
       _fatimidOnly && widget.section == null && AuthService.instance.fatimidApproved;
 
-  /// The day after the category and Fatimid-only filters.
+  /// The day after the category and Fatimi-only filters.
   List<HistEvent> get _all => [
         for (final e in _events)
           if ((_filter == null || e.category == _filter) && (!_fatimidFilter || e.section == 'fatimid')) e,
@@ -471,7 +471,7 @@ class _TodayState extends State<Today> {
                     child: FilterChip(
                       key: const ValueKey('today_fatimid_only'),
                       avatar: const Icon(Icons.menu_book_outlined, size: 16),
-                      label: Text('Fatimid only · $fatimidCount', style: const TextStyle(fontSize: 12)),
+                      label: Text('Fatimi only · $fatimidCount', style: const TextStyle(fontSize: 12)),
                       visualDensity: VisualDensity.compact,
                       selected: _fatimidOnly,
                       onSelected: (v) => setState(() {

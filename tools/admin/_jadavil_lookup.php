@@ -4,7 +4,7 @@
 // horizons/admin/_jadavil_lookup.php.
 //
 // Only people and places that appear on an event the caller can see are
-// offered or matched, so the search never reveals gated (Fatimid) content.
+// offered or matched, so the search never reveals gated (Fatimi) content.
 
 declare(strict_types=1);
 

@@ -10,7 +10,7 @@ import 'package:jadavil/services/sync_service.dart';
 import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/linen_background.dart';
 
-/// The gated Fatimid history section. Approved readers get its own Today
+/// The gated Fatimi history section. Approved readers get its own Today
 /// and Timeline (the server only sends these events to them). Everyone
 /// else sees the request form or the state of their request.
 class FatimidPage extends StatelessWidget {
@@ -24,7 +24,7 @@ class FatimidPage extends StatelessWidget {
         final auth = AuthService.instance;
         if (auth.signedIn && auth.fatimidApproved) return const _SectionHome();
         return Scaffold(
-          appBar: AppBar(title: const Text('Fatimid history')),
+          appBar: AppBar(title: const Text('Fatimi history')),
           body: LinenBackground(
             child: auth.signedIn && !auth.isGuest ? const FatimidAccessView() : _SignInFirst(guest: auth.isGuest),
           ),
@@ -43,7 +43,7 @@ class _SectionHome extends StatelessWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Fatimid history'),
+          title: const Text('Fatimi history'),
           bottom: const TabBar(tabs: [Tab(text: 'This day'), Tab(text: 'Timeline')]),
         ),
         body: const LinenBackground(
@@ -262,7 +262,7 @@ class _FatimidAccessViewState extends State<FatimidAccessView> {
       children.add(a.canRequest ? _formCard() : const _StateCard(
         icon: Icons.schedule,
         title: 'Requests open soon',
-        body: 'The Fatimid section is not taking requests yet.',
+        body: 'The Fatimi section is not taking requests yet.',
       ));
     }
     return RefreshIndicator(

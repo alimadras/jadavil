@@ -27,7 +27,7 @@ python3 -I tools/parser/jadavil_parse.py chronicle.docx dates.xlsx --out candida
 - **"359 AH (970 CE)"** in one sentence is one event: the more precise date wins, and on a tie the Hijri one.
 - **Category**: *born*, *died* / *martyred* / *wafat* near the date make a birth or death; otherwise an event (`--category` forces one).
 - **Title**: the sentence without its date phrase. **Summary**: the sentence. A bare date line (`15 Rajab 1229 AH`) takes the next sentence as its text.
-- **Place**: a built-in list of cities important to Fatimid and Bohra history, plus `--places` (one `Place, Country` per line), plus country names in the text.
+- **Place**: a built-in list of cities important to Fatimi and Bohra history, plus `--places` (one `Place, Country` per line), plus country names in the text.
 - **People**: capitalised names, with honorifics (Syedna, Imam, Qadi, ...), plus `--people` (one name per line). Event names (`First Crusade`) are skipped.
 - **Source**: the document (`--title` or the file name) with the page or paragraph, and the sentence quoted. Editors see the quote next to the parsed fields.
 

@@ -66,7 +66,7 @@ void main() {
     expect(personalTop([b, a], p, marks: {1: 1}).map((e) => e.id), [2, 1]);
   });
 
-  test('every Fatimid event comes first and is never cut', () {
+  test('every Fatimi event comes first and is never cut', () {
     final p = ReaderProfile();
     final events = [
       for (var i = 0; i < 30; i++) ev(i + 1, relevance: 0.9),

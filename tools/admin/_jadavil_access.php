@@ -1,5 +1,5 @@
 <?php
-// Gated Fatimid section: access requests, the section gate, and the
+// Gated Fatimi section: access requests, the section gate, and the
 // admin's review of requests. Deploy to horizons/admin/_jadavil_access.php.
 //
 // The ITS ID and the Jamea TR number are sensitive community identifiers:

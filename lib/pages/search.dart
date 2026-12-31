@@ -251,7 +251,7 @@ class _SearchPageState extends State<SearchPage> {
                         child: FilterChip(
                           key: const ValueKey('search_fatimid'),
                           avatar: const Icon(Icons.menu_book_outlined, size: 16),
-                          label: const Text('Fatimid history only'),
+                          label: const Text('Fatimi history only'),
                           selected: _fatimidOnly,
                           onSelected: (v) => setState(() => _fatimidOnly = v),
                         ),

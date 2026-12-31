@@ -46,13 +46,13 @@ DEPLOY_TXT = """Jadavil server deploy ({sha})
    expect {{"ok":true,"by":"seed-token","tables":{{...all true...}}}}
    "unauthorized" means no token arrived; "forbidden" means a wrong token;
    "server_config" means the Jadavil block is not active in db_config.php.
-   "access_key": true means the Fatimid access key is set (step 5).
-5. Fatimid section (once): append db_config.access.php (made with
+   "access_key": true means the Fatimi access key is set (step 5).
+5. Fatimi section (once): append db_config.access.php (made with
    --access-key) the same way. Keep a private copy of that key: without it
    the stored ITS IDs cannot be read. Never change it once requests exist.
 6. Chronology (after migrations 13 and 14, and safe to repeat): build the
    shared-topic and same-book threads for the events already published
-   (the Fatimid section's chronology comes from the books). With the keys
+   (the Fatimi section's chronology comes from the books). With the keys
    loaded as in step 4, this runs rebuildTopics in batches of 2000 until
    it reports no more:
      after=0
@@ -116,7 +116,7 @@ def build(out: Path, new_keys: bool, access_key: bool = False) -> list[Path]:
         if acc.exists():
             raise SystemExit(f"{acc} exists: keep using that key (delete the file only if no request was ever stored)")
         write_private(acc,
-                      "\n// ---- Jadavil Fatimid access (append to horizons/admin/db_config.php) ----\n"
+                      "\n// ---- Jadavil Fatimi access (append to horizons/admin/db_config.php) ----\n"
                       f"$JADAVIL_ACCESS_KEY = '{secrets.token_hex(32)}';\n")
         made.append(acc)
     return made

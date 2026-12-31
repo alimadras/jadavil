@@ -1,7 +1,7 @@
 import 'package:jadavil/services/auth_service.dart';
 import 'package:jadavil/services/sync_service.dart';
 
-/// The reader's request for the gated Fatimid history section, as the
+/// The reader's request for the gated Fatimi history section, as the
 /// server tells it. It never carries the ITS ID or TR number: those go to
 /// the server once, in [FatimidService.request], and never come back.
 class FatimidAccess {

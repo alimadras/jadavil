@@ -28,7 +28,7 @@ import 'package:jadavil/widgets/recent_strip.dart';
 class LatestPage extends StatefulWidget {
   const LatestPage({super.key, this.section});
 
-  /// 'fatimid' inside the Fatimid section; null = everything the reader may see.
+  /// 'fatimid' inside the Fatimi section; null = everything the reader may see.
   final String? section;
 
   @override

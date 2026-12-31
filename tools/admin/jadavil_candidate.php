@@ -85,7 +85,7 @@ $monthsH = ['Moharram','Safar','Rabi al-Awwal','Rabi al-Aakhar','Jumada al-Ula',
   <p><label>What happened<br><textarea name="summary" rows="4" style="width:100%; font:inherit"><?= h($c['summary']) ?></textarea></label></p>
   <div class="toolbar">
     <label>Kind <select name="category"><?php foreach (ADMIN_CATEGORIES as $k): ?><option <?= $c['category'] === $k ? 'selected' : '' ?>><?= h($k) ?></option><?php endforeach; ?></select></label>
-    <label>Section <select name="section"><option value="general">general</option><option value="fatimid" <?= $c['section'] === 'fatimid' ? 'selected' : '' ?>>fatimid</option></select></label>
+    <label>Section <select name="section"><option value="general">general</option><option value="fatimid" <?= $c['section'] === 'fatimid' ? 'selected' : '' ?>>Fatimi</option></select></label>
   </div>
   <div class="toolbar">
     <label>Calendar <select name="calendar" id="cal">

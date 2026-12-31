@@ -29,7 +29,7 @@ class CalendarSettingsPage extends StatelessWidget {
               Center(child: DateBadge(jdn: jdn, large: true)),
               const SizedBox(height: 24),
               const Text(
-                'Hijri dates use the Misri (Fatimid) tabular calendar. If '
+                'Hijri dates use the Misri (Fatimi) tabular calendar. If '
                 'your local calendar runs a day ahead or behind, adjust it '
                 'here. Every date in the app follows this setting.',
                 style: TextStyle(height: 1.5, color: AppColors.onSurface),
@@ -85,7 +85,7 @@ class CalendarSettingsPage extends StatelessWidget {
                   initialValue: lang,
                   decoration: const InputDecoration(labelText: 'Show events in'),
                   items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('The original (English)')),
+                    const DropdownMenuItem<String?>(value: null, child: Text('The original')),
                     for (final e in kTranslationLanguages.entries)
                       DropdownMenuItem<String?>(value: e.key, child: Text(e.value)),
                   ],

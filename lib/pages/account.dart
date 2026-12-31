@@ -132,7 +132,7 @@ class _AccountPageState extends State<AccountPage> {
                         children: [
                           const Text(
                             'Your points live on this phone only. Link Google to keep '
-                            'them, join the leaderboard, ask for Fatimid history access '
+                            'them, join the leaderboard, ask for Fatimi history access '
                             'and support Jadavil.',
                             style: TextStyle(color: AppColors.pendingFg),
                           ),

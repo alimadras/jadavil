@@ -17,11 +17,13 @@ import 'package:jadavil/timeline/timeline_lod.dart';
 /// Zoomable timeline. Pinch (or scroll, or the buttons) to zoom from millennia to days,
 /// drag to pan. Zoomed out, each stretch of the axis shows only its most
 /// relevant event; zooming in reveals the smaller stories. Filter by kind
-/// and place, or split into one lane per region to compare them.
+/// and place, or split into one lane per region to compare them. Readers
+/// approved for the Fatimi section start with two timelines, the Fatimi one
+/// above the rest of history ([_SectionView]).
 class Timeline extends StatefulWidget {
   const Timeline({super.key, this.initialStart, this.initialEnd, this.section});
 
-  /// Show one section only (the Fatimid history page).
+  /// Show one section only (the Fatimi history page).
   final String? section;
 
   /// The first view, as JDNs (tests); by default 3000 BCE to today.
@@ -29,6 +31,19 @@ class Timeline extends StatefulWidget {
 
   @override
   State<Timeline> createState() => _TimelineState();
+}
+
+/// How an approved reader sees the two histories on the main timeline.
+enum _SectionView {
+  /// The Fatimi timeline above, everything else below (the default).
+  both('Two timelines'),
+  fatimi('Fatimi only'),
+
+  /// One timeline holding both.
+  combined('Combined');
+
+  const _SectionView(this.label);
+  final String label;
 }
 
 class _TimelineState extends State<Timeline> {
@@ -44,6 +59,8 @@ class _TimelineState extends State<Timeline> {
   AxisCalendar _cal = AxisCalendar.western;
   late TimelineFilter _filter = TimelineFilter(section: widget.section);
   bool _lanes = false;
+  _SectionView _view = _SectionView.both;
+  late bool _approved = AuthService.instance.fatimidApproved;
   double _width = 360;
   Timer? _debounce;
 
@@ -54,6 +71,7 @@ class _TimelineState extends State<Timeline> {
   void initState() {
     super.initState();
     TimelineService.instance.version.addListener(_onData);
+    AuthService.instance.addListener(_onAuth);
     _fetchSoon(immediate: true);
   }
 
@@ -61,6 +79,7 @@ class _TimelineState extends State<Timeline> {
   void dispose() {
     _debounce?.cancel();
     TimelineService.instance.version.removeListener(_onData);
+    AuthService.instance.removeListener(_onAuth);
     super.dispose();
   }
 
@@ -68,12 +87,38 @@ class _TimelineState extends State<Timeline> {
     if (mounted) setState(() {});
   }
 
+  /// Access to the Fatimi section came or went: other timelines to show.
+  void _onAuth() {
+    final now = AuthService.instance.fatimidApproved;
+    if (!mounted || now == _approved) return;
+    setState(() => _approved = now);
+    _fetchSoon(immediate: true);
+  }
+
+  /// The main timeline of an approved reader: they choose a [_SectionView].
+  bool get _choosesView => widget.section == null && _approved;
+
+  /// With both timelines on, places narrow and split the other one only; the
+  /// Fatimi timeline stays whole beside it.
   List<({String? name, TimelineFilter filter})> get _laneList {
-    if (_lanes && _filter.regions.length >= 2) {
-      final regions = _filter.regions.toList()..sort();
-      return [for (final r in regions.take(4)) (name: r, filter: _filter.lane(r))];
+    if (!_choosesView) return _byRegion(_filter);
+    return switch (_view) {
+      _SectionView.both => [
+          (name: 'Fatimi history', filter: TimelineFilter(categories: _filter.categories, section: 'fatimid')),
+          ..._byRegion(_filter.inSection('general'), name: 'Other history'),
+        ],
+      _SectionView.fatimi => _byRegion(_filter.inSection('fatimid')),
+      _SectionView.combined => _byRegion(_filter),
+    };
+  }
+
+  /// One lane per chosen region when comparing them, else one lane.
+  List<({String? name, TimelineFilter filter})> _byRegion(TimelineFilter f, {String? name}) {
+    if (_lanes && f.regions.length >= 2) {
+      final regions = f.regions.toList()..sort();
+      return [for (final r in regions.take(4)) (name: r, filter: f.lane(r))];
     }
-    return [(name: null, filter: _filter)];
+    return [(name: name, filter: f)];
   }
 
   void _fetchSoon({bool immediate = false}) {
@@ -140,21 +185,24 @@ class _TimelineState extends State<Timeline> {
       builder: (_) => _FilterSheet(
         filter: _filter,
         lanes: _lanes,
-        offerFatimid: widget.section == null && AuthService.instance.fatimidApproved,
+        fatimiApart: _choosesView && _view == _SectionView.both,
       ),
     );
     if (r == null || !mounted) return;
     setState(() {
-      _filter = widget.section == null ? r.filter : r.filter.inSection(widget.section);
+      _filter = r.filter.inSection(widget.section);
       _lanes = r.lanes;
     });
     _fetchSoon(immediate: true);
   }
 
-  /// [f] without a section keeps the current one (the page's, or the
-  /// reader's Fatimid-only choice); [section] replaces it.
-  void _setFilter(TimelineFilter f, {bool clearSection = false}) {
-    setState(() => _filter = f.inSection(widget.section ?? (clearSection ? null : _filter.section)));
+  void _setFilter(TimelineFilter f) {
+    setState(() => _filter = f.inSection(widget.section));
+    _fetchSoon(immediate: true);
+  }
+
+  void _setSectionView(_SectionView v) {
+    setState(() => _view = v);
     _fetchSoon(immediate: true);
   }
 
@@ -171,11 +219,6 @@ class _TimelineState extends State<Timeline> {
     final lanes = _laneList;
     final f = _filter;
     final active = <Widget>[
-      if (widget.section == null && f.section == 'fatimid')
-        _FilterPill(
-          label: 'Fatimid only',
-          onDeleted: () => _setFilter(f, clearSection: true),
-        ),
       for (final c in f.categories)
         _FilterPill(
           label: const {'event': 'Events', 'birth': 'Births', 'death': 'Deaths'}[c] ?? c,
@@ -246,6 +289,27 @@ class _TimelineState extends State<Timeline> {
             ),
           ]),
         ),
+        if (_choosesView)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+            child: SegmentedButton<_SectionView>(
+              key: const ValueKey('tl_view'),
+              showSelectedIcon: false,
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+              ),
+              segments: [
+                for (final v in _SectionView.values)
+                  ButtonSegment(
+                    value: v,
+                    label: Text(v.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              selected: {_view},
+              onSelectionChanged: (s) => _setSectionView(s.first),
+            ),
+          ),
         if (active.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -541,12 +605,12 @@ class _FilterPill extends StatelessWidget {
 
 /// Kinds, regions/countries, and lanes. Returns the new choice on Apply.
 class _FilterSheet extends StatefulWidget {
-  const _FilterSheet({required this.filter, required this.lanes, this.offerFatimid = false});
+  const _FilterSheet({required this.filter, required this.lanes, this.fatimiApart = false});
   final TimelineFilter filter;
   final bool lanes;
 
-  /// An approved reader on the main timeline: offer "Fatimid history only".
-  final bool offerFatimid;
+  /// The Fatimi timeline has its own lane, which places don't touch: say so.
+  final bool fatimiApart;
 
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
@@ -557,7 +621,6 @@ class _FilterSheetState extends State<_FilterSheet> {
   late final Set<String> _regions = {...widget.filter.regions};
   late final Set<String> _countries = {...widget.filter.countries};
   late bool _lanes = widget.lanes;
-  late bool _fatimid = widget.filter.section == 'fatimid';
   late final Future<List<Map<String, dynamic>>> _facets = TimelineService.instance.placeFacets();
 
   void _toggle(Set<String> s, String v) => setState(() => s.contains(v) ? s.remove(v) : s.add(v));
@@ -587,21 +650,15 @@ class _FilterSheetState extends State<_FilterSheet> {
               child: Text('None selected shows all three.',
                   style: TextStyle(color: AppColors.onSurfaceMuted, fontSize: 12)),
             ),
-            if (widget.offerFatimid)
-              SwitchListTile(
-                key: const ValueKey('tl_fatimid_only'),
-                contentPadding: EdgeInsets.zero,
-                secondary: const Icon(Icons.menu_book_outlined, color: AppColors.accent),
-                title: const Text('Fatimid history only'),
-                value: _fatimid,
-                onChanged: (v) => setState(() => _fatimid = v),
-              ),
             const SizedBox(height: 16),
             SwitchListTile(
               key: const ValueKey('tl_lanes'),
               contentPadding: EdgeInsets.zero,
               title: const Text('Compare regions side by side'),
-              subtitle: const Text('One lane per region you pick (up to 4).'),
+              subtitle: Text(widget.fatimiApart
+                  ? 'Splits the other history: one lane per region you pick (up to 4). '
+                      'The Fatimi timeline stays whole.'
+                  : 'One lane per region you pick (up to 4).'),
               value: _lanes,
               onChanged: (v) => setState(() => _lanes = v),
             ),
@@ -659,7 +716,6 @@ class _FilterSheetState extends State<_FilterSheet> {
                   _regions.clear();
                   _countries.clear();
                   _lanes = false;
-                  _fatimid = false;
                 }),
                 child: const Text('Clear'),
               ),
@@ -670,8 +726,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                   filter: TimelineFilter(
                       categories: _cats,
                       regions: _regions,
-                      countries: _countries,
-                      section: widget.offerFatimid && _fatimid ? 'fatimid' : null),
+                      countries: _countries),
                   lanes: _lanes,
                 )),
                 child: const Text('Apply'),

@@ -289,7 +289,7 @@ function jdv_is_guest(int $userId): bool {
 
 /**
  * op authGuest {secret}: the guest account for this device secret, made on
- * first use. Guests stay off the leaderboard, cannot ask for Fatimid access
+ * first use. Guests stay off the leaderboard, cannot ask for Fatimi access
  * or buy support, and their votes weigh little (JDV_RULES['weight']['guest']).
  */
 function jdv_guest_sign_in(string $secret, string $ip): array {

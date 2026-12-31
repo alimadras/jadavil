@@ -298,7 +298,7 @@ try {
         ok(['user' => jdv_user_public((int)$u['id'])]);
     }
 
-    // ---- gated Fatimid section (bearer). The ITS ID / TR number go in and
+    // ---- gated Fatimi section (bearer). The ITS ID / TR number go in and
     // never come back out: no op returns them, and errors name the field only.
 
     case 'fatimidAccess': {

@@ -12,7 +12,7 @@
 /// (1 BCE = 0, 2 BCE = -1).
 ///
 /// Hijri dates use the **tabular (arithmetic) Islamic calendar**. The default
-/// is the Misri / Fatimid variant (leap-year pattern type III + astronomical
+/// is the Misri / Fatimi variant (leap-year pattern type III + astronomical
 /// Thursday epoch), which the Dawoodi Bohra calendar follows: it yields
 /// 1 Shawwal 1445 = 9 April 2024 and 1 Muharram 1446 = 7 July 2024.
 library;
@@ -25,7 +25,7 @@ enum HijriLeapPattern {
   /// Type II ("Kuwaiti"): 2,5,7,10,13,16,18,21,24,26,29.
   typeII({2, 5, 7, 10, 13, 16, 18, 21, 24, 26, 29}),
 
-  /// Type III (Misri / Fatimid): 2,5,8,10,13,16,19,21,24,27,29.
+  /// Type III (Misri / Fatimi): 2,5,8,10,13,16,19,21,24,27,29.
   misri({2, 5, 8, 10, 13, 16, 19, 21, 24, 27, 29}),
 
   /// Type IV (Habash al-Hasib): 2,5,8,11,13,16,19,21,24,27,30.
@@ -55,7 +55,7 @@ class HijriCalendar {
     this.adjustDays = 0,
   });
 
-  /// The app default (Misri / Fatimid).
+  /// The app default (Misri / Fatimi).
   static const misri = HijriCalendar();
 
   final HijriLeapPattern pattern;
