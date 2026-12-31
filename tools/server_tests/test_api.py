@@ -1990,6 +1990,42 @@ class ApiTest(unittest.TestCase):
         finally:
             self.sql("DELETE FROM jdv_seed_candidates WHERE origin = 'horizons' AND status = 'new'")
 
+    def test_95c_seeded_translations(self):
+        self.rules_setup()
+        eid = self.visible_event("category='event'")
+        ev = self.sql(f"SELECT external_id, title, summary FROM jdv_events WHERE id={eid}")[0]
+        sha = hashlib.sha1((ev["title"] + "\n" + ev["summary"]).encode()).hexdigest()
+        row = {"external_id": ev["external_id"], "title": "Zeitschlacht", "summary": "Kurz gesagt", "source_sha": sha}
+        def send(rows, **kw):
+            return self.call({"op": "submitTranslations", "lang": "de", "rows": rows}, **kw)
+        try:
+            self.assertEqual(send([row], token=PLAIN_TOKEN)[0], 403)
+            self.assertEqual(self.call({"op": "submitTranslations", "lang": "German", "rows": []})[0], 400)
+            before = self.ev(eid)
+            st, r = send([row, dict(row, external_id="nope"), dict(row, source_sha="0" * 40), dict(row, title=" ")])
+            self.assertEqual((st, r["inserted"], [x["error"] for x in r["rejected"]]),
+                             (200, 1, ["not_found", "source_changed", "field:title"]), r)
+            after = self.ev(eid)
+            self.assertEqual(after["translations"],
+                             {"de": {"title": "Zeitschlacht", "summary": "Kurz gesagt", "seeded": True}})
+            self.assertGreater(after["updated_at"], before["updated_at"], "synced clients fetch it again")
+            self.assertEqual(send([row])[1]["unchanged"], 1)
+            self.assertEqual(self.ev(eid)["updated_at"], after["updated_at"])
+            self.assertEqual(send([dict(row, title="Schlacht")])[1]["updated"], 1)
+            found = self.call({"op": "search", "q": "kurz gesagt"})[1]["events"]
+            self.assertEqual([e["id"] for e in found], [eid], "found by its translated words")
+            # Readers' own promoted translation wins.
+            self.sql(f"""INSERT IGNORE INTO jdv_event_rules (event_id, base_status) VALUES ({eid}, 'verified');
+                         UPDATE jdv_event_rules SET translations='{{"de":{{"title":"Leser","summary":null}}}}' WHERE event_id={eid}""")
+            self.assertEqual(self.ev(eid)["translations"], {"de": {"title": "Leser", "summary": None}})
+            self.sql(f"UPDATE jdv_event_rules SET translations=NULL WHERE event_id={eid}")
+            # Not shown once the original has changed.
+            self.sql(f"UPDATE jdv_events SET title=CONCAT(title, '!') WHERE id={eid}")
+            self.assertEqual(self.ev(eid)["translations"], {})
+            self.sql(f"UPDATE jdv_events SET title=LEFT(title, CHAR_LENGTH(title)-1) WHERE id={eid}")
+        finally:
+            self.sql("DELETE FROM jdv_event_translations")
+
     # ---- gated Fatimi section (Phase 8) ----
 
     def access(self, token, **body):

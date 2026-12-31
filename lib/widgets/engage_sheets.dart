@@ -1017,6 +1017,7 @@ class _LinkFormState extends State<_LinkForm> {
 /// Languages offered for translation. Codes are what the server stores.
 const kTranslationLanguages = <String, String>{
   'lsd': 'Lisaan ud Dawat',
+  'en': 'English',
   'ur': 'Urdu',
   'ar': 'Arabic',
   'gu': 'Gujarati',

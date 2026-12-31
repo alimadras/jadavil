@@ -84,7 +84,9 @@ function events_search(array $q, ?array $user): array {
         $words = array_slice(preg_split('/\s+/u', $q['q']) ?: [], 0, SEARCH_WORDS_MAX);
         foreach ($words as $w) {
             $p = jdv_like($w);
-            $add('(e.title LIKE ? OR e.summary LIKE ? OR e.details LIKE ?)', 'sss', [$p, $p, $p]);
+            $add('(e.title LIKE ? OR e.summary LIKE ? OR e.details LIKE ?
+                   OR EXISTS (SELECT 1 FROM jdv_event_translations tr WHERE tr.event_id = e.id
+                               AND (tr.title LIKE ? OR tr.summary LIKE ?)))', 'sssss', [$p, $p, $p, $p, $p]);
         }
     }
     if ($q['person'] !== null) {

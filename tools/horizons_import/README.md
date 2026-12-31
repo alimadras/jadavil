@@ -24,6 +24,14 @@ published are never overwritten.
 **Never commit the export or its output**: the repository is public and the
 content is gated.
 
+## English
+
+    python3 -I tools/horizons_import/seed_translations.py ~/jadavil-deploy/fatimi-en.jsonl --upload
+
+sends the section's English translation (op `submitTranslations`, migration
+15) for the published events, matched by `external_id`. Machine-made; the app
+labels it so, and a translation readers promote replaces it.
+
 ## Rules
 
 - **Only book-sourced entries.** English entries, eye-witness accounts and

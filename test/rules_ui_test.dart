@@ -125,6 +125,21 @@ void main() {
     await ReadingService.instance.setLang(null);
   });
 
+  testWidgets('event page: a seeded translation says it is machine-made', (tester) async {
+    final j = jsonDecode(jsonEncode(promoted)) as Map<String, dynamic>;
+    j['translations'] = {
+      'en': {'title': 'Battle in English', 'summary': null, 'seeded': true},
+    };
+    final e = HistEvent.fromJson(j);
+    expect(HistEvent.fromJson(e.toJson()).translationIn('en')!.seeded, isTrue);
+    await ReadingService.instance.setLang('en');
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: EventDetailPage(event: e)));
+    await tester.pumpAndSettle();
+    expect(find.text('Battle in English'), findsOneWidget);
+    expect(find.text('Machine translation · show the original'), findsOneWidget);
+    await ReadingService.instance.setLang(null);
+  });
+
   testWidgets('event page: translation toggle, also dated, agree, report', (tester) async {
     tester.view.physicalSize = const Size(800, 3000);
     tester.view.devicePixelRatio = 1;

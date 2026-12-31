@@ -9,6 +9,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_jadavil_countries.php';
+require_once __DIR__ . '/_jadavil_translations.php';
 
 const EVENT_STATUSES_VISIBLE = ['pending', 'verified', 'disputed'];
 const TODAY_LIMIT_MAX = 500;
@@ -118,6 +119,7 @@ function event_payloads(array $rows): array {
         $sources[$eid][] = array_filter($s, function ($v) { return $v !== null; });
     }
 
+    $seeded = jdv_seeded_translations($rows);
     $out = [];
     foreach ($rows as $r) {
         $id = (int)$r['id'];
@@ -159,9 +161,11 @@ function event_payloads(array $rows): array {
                 'translations' => (int)($r['translations'] ?? 0),
                 'comments' => (int)($r['comments'] ?? 0),
             ],
-            // Community-promoted translations {lang: {title, summary}} and the
+            // Translations {lang: {title, summary, seeded?}}: the ones readers
+            // promoted, else the seeded ones (_jadavil_translations.php); and the
             // other dates that passed [{date, sources[], support}].
-            'translations' => (object)(json_decode((string)($r['shown_translations'] ?? ''), true) ?: []),
+            'translations' => (object)((json_decode((string)($r['shown_translations'] ?? ''), true) ?: [])
+                + ($seeded[$id] ?? [])),
             'alt_dates' => json_decode((string)($r['shown_alt_dates'] ?? ''), true) ?: [],
             // Readers' corrections in force {title|date|place: {original,
             // sources, support, by_admin}}: what the event said before.

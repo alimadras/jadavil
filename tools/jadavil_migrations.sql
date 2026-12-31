@@ -609,6 +609,26 @@ CREATE TABLE IF NOT EXISTS jdv_event_source_threads (
   KEY idx_thread (thread_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Migration 15: seeded translations.
+--
+-- A translation sent by the seed tools (op submitTranslations), one per
+-- event and language: the Fatimi section in English. Readers see it unless
+-- readers promoted their own in that language. source_sha = sha1 of the
+-- original title + "\n" + summary it was made from; it is not shown once
+-- those change.
+
+CREATE TABLE IF NOT EXISTS jdv_event_translations (
+  event_id      BIGINT UNSIGNED NOT NULL,
+  lang          VARCHAR(16)  NOT NULL,
+  title         VARCHAR(300) NOT NULL,
+  summary       TEXT         NULL,           -- null when the title says it all
+  source_sha    CHAR(40)     NOT NULL,
+  submitted_by  VARCHAR(32)  NOT NULL,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_id, lang)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Sanity checks after running:
 --   SHOW COLUMNS FROM jdv_seed_candidates;
 --   SELECT status, COUNT(*) FROM jdv_seed_candidates GROUP BY status;

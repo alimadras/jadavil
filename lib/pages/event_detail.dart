@@ -146,7 +146,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
                   icon: const Icon(Icons.translate, size: 16),
                   label: Text(_original
                       ? 'Show the ${kTranslationLanguages[lang] ?? lang} translation'
-                      : 'Translated by readers · show the original'),
+                      : '${e.translationIn(lang)!.seeded ? 'Machine translation' : 'Translated by readers'} · show the original'),
                   onPressed: () => setState(() => _original = !_original),
                 ),
               ),

@@ -47,7 +47,7 @@ class HistEvent {
   /// Community counters from the server (relevance marks, verdicts, ...).
   final EventEngagement engagement;
 
-  /// Reader-promoted translations, by language code.
+  /// Translations (reader-promoted, else seeded), by language code.
   final Map<String, EventTranslation> translations;
 
   /// Other dates enough readers backed (from older servers; a date
@@ -60,7 +60,7 @@ class HistEvent {
 
   AppliedCorrection? correctionOf(String field) => corrections[field];
 
-  /// The translation for [lang], if readers promoted one.
+  /// The translation for [lang], if there is one.
   EventTranslation? translationIn(String? lang) => lang == null ? null : translations[lang];
   final EventStatus status;
   final String updatedAt;
@@ -155,14 +155,18 @@ class HistEvent {
 }
 
 class EventTranslation {
-  const EventTranslation({required this.title, this.summary});
+  const EventTranslation({required this.title, this.summary, this.seeded = false});
   final String title;
   final String? summary;
 
-  factory EventTranslation.fromJson(Map<String, dynamic> j) =>
-      EventTranslation(title: j['title'] as String? ?? '', summary: j['summary'] as String?);
+  /// Machine-made and seeded with the section, not promoted by readers.
+  final bool seeded;
 
-  Map<String, dynamic> toJson() => {'title': title, 'summary': summary};
+  factory EventTranslation.fromJson(Map<String, dynamic> j) =>
+      EventTranslation(
+          title: j['title'] as String? ?? '', summary: j['summary'] as String?, seeded: j['seeded'] == true);
+
+  Map<String, dynamic> toJson() => {'title': title, 'summary': summary, if (seeded) 'seeded': true};
 }
 
 /// An other date that passed the community threshold: the date as the

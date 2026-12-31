@@ -18,6 +18,7 @@
 //   ping              -> {ok, server_time}
 //   adminCheck        -> deploy check: auth path + tables present (admin)
 //   submitCandidates  -> upsert seed candidates (admin)
+//   submitTranslations -> upsert seeded translations of published events (admin)
 //   candidateStats    -> counts by status/category/origin (admin)
 //   promoteCandidates -> copy candidates into jdv_events (admin)
 //   today             -> events on a Western or Hijri day of the year
@@ -219,7 +220,7 @@ try {
                   'jdv_submissions', 'jdv_support', 'jdv_access_requests', 'jdv_play_purchases',
                   'jdv_support_refunds', 'jdv_guests', 'jdv_event_corrections', 'jdv_decisions',
                   'jdv_topics', 'jdv_event_topics', 'jdv_event_links', 'jdv_grants',
-                  'jdv_source_threads', 'jdv_event_source_threads'] as $t) {
+                  'jdv_source_threads', 'jdv_event_source_threads', 'jdv_event_translations'] as $t) {
             $stmt = db()->prepare("SELECT COUNT(*) AS n FROM information_schema.tables
                                     WHERE table_schema = DATABASE() AND table_name = ?");
             $stmt->bind_param('s', $t);
@@ -238,6 +239,16 @@ try {
         if (!is_array($rows) || !jdv_is_list($rows)) fail(400, 'rows');
         if (count($rows) > CANDIDATE_BATCH_MAX) fail(400, 'batch', ['max' => CANDIDATE_BATCH_MAX]);
         ok(submit_candidates($rows, $origin, $admin['by']));
+    }
+
+    case 'submitTranslations': {
+        $admin = require_admin();
+        $lang = $body['lang'] ?? null;
+        if (!is_string($lang) || !preg_match('/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/', $lang)) fail(400, 'field:lang');
+        $rows = $body['rows'] ?? null;
+        if (!is_array($rows) || !jdv_is_list($rows)) fail(400, 'rows');
+        if (count($rows) > TRANSLATION_BATCH_MAX) fail(400, 'batch', ['max' => TRANSLATION_BATCH_MAX]);
+        ok(submit_translations($rows, $lang, $admin['by']));
     }
 
     case 'candidateStats': {

@@ -26,12 +26,13 @@ TOOLS = REPO / "tools"
 
 DEPLOY_TXT = """Jadavil server deploy ({sha})
 
-1. Copy horizons/jadavil_api.php        -> <docroot>/horizons/jadavil_api.php
+1. Run jadavil_migrations.sql once in phpMyAdmin (or mysql) on the Lisanish
+   database. It is idempotent; users/auth_tokens are shared and left as is.
+   Always before the files: the new code reads the new tables.
+2. Copy horizons/jadavil_api.php        -> <docroot>/horizons/jadavil_api.php
    Copy horizons/admin/_jadavil_*.php and jadavil*.php -> <docroot>/horizons/admin/
    (jadavil*.php are the admin pages: open horizons/admin/jadavil.php)
    (admin/.htaccess already denies direct requests to _*.php)
-2. Run jadavil_migrations.sql once in phpMyAdmin (or mysql) on the Lisanish
-   database. It is idempotent; users/auth_tokens are shared and left as is.
 3. Append the Jadavil block (db_config.jadavil.php, made next to this zip)
    to horizons/admin/db_config.php. Do not replace the file.
    If that file ends with a closing PHP tag, paste the block ABOVE the tag

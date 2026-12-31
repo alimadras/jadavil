@@ -72,9 +72,9 @@ class CalendarSettingsPage extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
               const SizedBox(height: 6),
               const Text(
-                'When readers have translated an event into this language and '
-                'others have agreed with the translation, you see it instead '
-                'of the original.',
+                'When an event has a translation into this language (one readers '
+                'agreed with, or a machine translation), you see it instead of '
+                'the original. The Fatimi history can be read in English.',
                 style: TextStyle(height: 1.5, color: AppColors.onSurfaceMuted),
               ),
               const SizedBox(height: 8),

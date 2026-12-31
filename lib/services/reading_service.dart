@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The language the reader wants events in. When readers have promoted a
-/// translation into it, cards and the event page show that; otherwise the
+/// The language the reader wants events in. When there is a
+/// translation into it (promoted by readers, or seeded), cards and the event page show that; otherwise the
 /// original. Null = always the original.
 class ReadingService {
   ReadingService._();
