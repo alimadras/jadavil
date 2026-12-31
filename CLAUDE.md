@@ -84,6 +84,7 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 
 ### Fatimid history (`lib/pages/fatimid.dart`, `lib/services/fatimid_service.dart`)
 - Drawer entry **Fatimid history** for everyone (lock icon until approved). Signed out: sign in first. Signed in: the request form (ITS ID, 8 digits; *I am a Jamea alumnus* → TR number; optional note) or the request's state: waiting (check again, correct details, withdraw), rejected / revoked with the editor's reason and the form again, or *Requests open soon* while the server has no access key. Approved: tabs **This day** (`Today(section: 'fatimid')`, a filter on the day's cache) and **Timeline** (`Timeline(section: 'fatimid')`, `TimelineFilter.section` → `sections` in `range`).
+- **Chronology**: Horizons rows carry no Wikipedia pages and no people, so their threads come from their **books** (`ThreadKind.source`, see Server → Chronology) and readers' story links. A book with one published event has no thread.
 - **The ITS ID and TR number live only in the form's text fields**: sent once by `FatimidService.request`, never saved (no prefs, no DB), fields cleared after sending, keyboard learning off. The server never sends them back.
 - `AuthService.fatimidApproved` follows the user row (`fatimid_access`). When it flips, `_sectionsChanged` calls `DBHelper.resetSections` (access ended, incl. sign-out: delete cached `section = 'fatimid'` rows, which the server would never tombstone; either way forget `day_fetches` so days are fetched again) and `TimelineService.clear()`.
 
@@ -261,12 +262,22 @@ Jadavil ("جداول — tables of my story") is a self-regulating "this day in 
 - **Access requests.** `fatimidAccess` → `{access: {status: none|pending|approved|rejected|revoked, alumnus, submitted_at, reviewed_at, note, can_request}}`; `requestFatimidAccess {its_id (8 digits, string), alumnus (bool), tr_no (alumni), note?}` (400 `field:*`, 409 `already_approved`, 503 `access_closed` without a key) replaces a pending/rejected/revoked request; `withdrawFatimidAccess`. All bearer; the last two also return the user row. `jdv_profiles.fatimid_access` mirrors the request's status.
 - **The numbers**: AES-256-GCM with `$JADAVIL_ACCESS_KEY` (64 hex; separate sub-keys for encryption and lookup), associated data `jdv:<user>:<field>` so a ciphertext can't be moved to another reader; `its_hash` is a keyed HMAC to spot one ITS ID on two accounts. **No op returns them, errors name only the field, the admin log names only the reader.** Rejecting, revoking or withdrawing wipes them. Only `admin/jadavil_access.php` decrypts them (folded behind *show*): approve / reject (pending) and revoke (approved), with a reason the reader sees. `adminCheck` reports `access_key`. Generate the key once with `bundle.py --access-key` (it refuses to overwrite one); losing it makes stored requests unreadable.
 - **Deploying** (`tools/deploy/README.md`).
-  - The repo can't reach msbhorizons. `tools/deploy/bundle.py` builds a server-shaped zip with a `DEPLOY.txt`; with `--new-keys` it also writes the `db_config` block and `keys.env` (mode 600, kept outside the repo; currently in `~/jadavil-deploy/`).
+  - The repo can't reach msbhorizons. `tools/deploy/bundle.py` builds a server-shaped zip with a `DEPLOY.txt`; with `--new-keys` it also writes the `db_config` block and `keys.env` (mode 600, kept outside the repo; currently in `~/jadavil-deploy/`). `python3 -I tools/deploy/bundle.py --out ~/jadavil-deploy` (code only) writes `jadavil-server-<sha>.zip`; keys stay the same.
+  - `DEPLOY.txt` (the `DEPLOY_TXT` template in `bundle.py`): step 4 loads the keys with `set -a; . ./keys.env; set +a` and runs `adminCheck`; step 6 is a `rebuildTopics` loop (batches of 2000, `after_id` parsed with python3, stops on `more: false` or an error).
+  - **Live now** (2026-12-30): server and APK at `17d944c` (proposal edit / withdraw, book threads, the new Same story sheet); migrations through 14 run and `rebuildTopics` done, so the Fatimid section has its book chronology. A push to `main` builds the release APK (artifact `jadavil-apk`).
   - After deploying, `adminCheck` must return ok with every table `true` (rerun `jadavil_migrations.sql` first: migration 13 adds the corrections, decisions, topics, links and grants tables; 14 the source threads). Then call `rebuildTopics` (admin bearer) until `more` is false, so existing events get their chronology topics. An `unauthorized` answer means no token arrived in either header.
   - Upload and publish run from **Actions → Wikipedia seed** with `upload` + `promote` ticked. It checks the server first, then runs `tools/wiki_seed/promote.py`.
 - **Tests.**
   - `php tools/server_tests/calendar_test.php`.
   - `python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'` lays out a server-shaped docroot in a temp dir, runs `php -S` (opcache off, because some tests rewrite `db_config.php`), and drives the API with the 26 December fixture rows. It needs a MySQL/MariaDB (`JDV_TEST_DB_*` env) and skips without one unless `JDV_TEST_REQUIRE_DB=1`.
+
+## Working notes
+
+- **Flutter is not installed on the dev phone** (Termux): Dart is checked only by CI (`checks.yml` on any branch but `main`), so push a branch and read `gh run view <id> --log-failed` before merging. Server work is checked locally: MariaDB (`mysqld_safe &`), then `JDV_TEST_DB_SOCKET=$PREFIX/var/run/mysqld.sock JDV_TEST_REQUIRE_DB=1 python3 -I -m unittest discover -s tools/server_tests -p 'test_*.py'`, plus `php -l` on changed files. The server tests share state: run the whole suite, never one with `-k`.
+- **Dart records compare maps by identity**: `expect((a, b, someMap), (…, {…}))` fails; compare the map in its own `expect`.
+- Widget tests use an 800 px wide screen: a horizontally scrolling chip row hides its last chips from `tap`. Sheets wrap their chip rows (`Wrap`), which also keeps them in sight on phones.
+- A request a test pins with `expect(request, {...})` breaks when the app adds a field (`around`, `with_sources`): update the test with the change.
+- New thread kinds or payload fields that older apps would misread are sent only when the app asks (`with_sources`), because installed APKs lag the server.
 
 ## Rules carried over from Lisanish (apply as the layers land)
 
