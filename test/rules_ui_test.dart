@@ -40,6 +40,7 @@ void main() {
   };
   late List<Map<String, dynamic>> requests;
   late bool voted;
+  late Map<String, dynamic> served; // what the page gets when it re-fetches
 
   http.Response ok(Map<String, Object?> b) => http.Response(jsonEncode({'ok': true, ...b}), 200,
       headers: {'content-type': 'application/json; charset=utf-8'});
@@ -52,6 +53,7 @@ void main() {
     AuthService.instance.resetForTest();
     requests = [];
     voted = false;
+    served = promoted;
     SyncService.instance.apiKeyOverride = 'test-key';
     SyncService.instance.client = MockClient((req) async {
       final body = (jsonDecode(req.body) as Map).cast<String, dynamic>();
@@ -63,7 +65,7 @@ void main() {
         case 'me':
           return ok({'user': user});
         case 'event':
-          return ok({'event': promoted});
+          return ok({'event': served});
         case 'myEngagements':
           return ok({'items': []});
         case 'discussion':
@@ -130,6 +132,7 @@ void main() {
     j['translations'] = {
       'en': {'title': 'Battle in English', 'summary': null, 'seeded': true},
     };
+    served = j;
     final e = HistEvent.fromJson(j);
     expect(HistEvent.fromJson(e.toJson()).translationIn('en')!.seeded, isTrue);
     await ReadingService.instance.setLang('en');
