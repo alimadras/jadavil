@@ -16,6 +16,7 @@ import 'package:jadavil/widgets/engage_sheets.dart'
     show formatEngageDate, kTranslationLanguages, textDirectionFor;
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/linen_background.dart';
+import 'package:jadavil/widgets/meanwhile_strip.dart';
 
 /// Full, read-only view of one event: both dates, place, people and every
 /// source with its attribution. Shows the cached copy at once and swaps in
@@ -240,6 +241,7 @@ class _EventDetailPageState extends State<EventDetailPage> {
             if (e.sources.isEmpty)
               const Text('No sources recorded.',
                   style: TextStyle(color: AppColors.onSurfaceMuted)),
+            MeanwhileStrip(key: ValueKey('meanwhile-${e.id}'), event: e),
             ChronologySection(key: ValueKey('chronology-${e.id}'), eventId: e.id),
             const _Heading('Your take'),
             EngagePanel(key: ValueKey('engage-${e.id}'), event: e, onEventChanged: _reload),

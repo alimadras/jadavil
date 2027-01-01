@@ -16,6 +16,7 @@ import 'package:jadavil/theme.dart';
 import 'package:jadavil/widgets/date_badge.dart';
 import 'package:jadavil/widgets/event_card.dart';
 import 'package:jadavil/widgets/hijri_date_picker.dart';
+import 'package:jadavil/widgets/meanwhile_strip.dart';
 import 'package:jadavil/widgets/quick_engage.dart';
 import 'package:jadavil/pages/latest.dart';
 import 'package:jadavil/pages/search.dart';
@@ -660,6 +661,7 @@ class _TodayState extends State<Today> {
     void open(HistEvent e) =>
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => EventDetailPage(event: e)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      if (current != null) MeanwhileStrip(event: current),
       // The edition is the day's most relevant already.
       if (!_edition)
         TopRelevantStrip(
