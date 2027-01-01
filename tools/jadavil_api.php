@@ -19,6 +19,7 @@
 //   adminCheck        -> deploy check: auth path + tables present (admin)
 //   submitCandidates  -> upsert seed candidates (admin)
 //   submitTranslations -> upsert seeded translations of published events (admin)
+//   rescoreEvents     -> new relevance baselines, published events too (admin)
 //   candidateStats    -> counts by status/category/origin (admin)
 //   promoteCandidates -> copy candidates into jdv_events (admin)
 //   today             -> events on a Western or Hijri day of the year
@@ -249,6 +250,16 @@ try {
         if (!is_array($rows) || !jdv_is_list($rows)) fail(400, 'rows');
         if (count($rows) > TRANSLATION_BATCH_MAX) fail(400, 'batch', ['max' => TRANSLATION_BATCH_MAX]);
         ok(submit_translations($rows, $lang, $admin['by']));
+    }
+
+    case 'rescoreEvents': {
+        require_admin();
+        $origin = $body['origin'] ?? null;
+        if (!in_array($origin, CANDIDATE_ORIGINS, true)) fail(400, 'field:origin');
+        $rows = $body['rows'] ?? null;
+        if (!is_array($rows) || !jdv_is_list($rows)) fail(400, 'rows');
+        if (count($rows) > CANDIDATE_BATCH_MAX) fail(400, 'batch', ['max' => CANDIDATE_BATCH_MAX]);
+        ok(jdv_rescore_events($rows, $origin));
     }
 
     case 'candidateStats': {

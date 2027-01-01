@@ -54,8 +54,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--wikidata", action="store_true", help="enrich people/places/relevance from Wikidata")
     ap.add_argument("--interval", type=float, default=1.0, help="seconds between requests")
     ap.add_argument("--upload", action="store_true", help="send candidates to jadavil_api.php")
+    ap.add_argument("--rescore", action="store_true",
+                    help="send only new relevance scores, published events included (needs --wikidata)")
     ap.add_argument("--batch-size", type=int, default=200)
     args = ap.parse_args(argv)
+    if args.rescore and not args.wikidata:
+        ap.error("--rescore needs --wikidata: without it the scores know nothing of fame")
 
     fetcher = Fetcher(args.cache_dir, offline=args.offline, min_interval=args.interval)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -104,6 +108,9 @@ def main(argv: list[str] | None = None) -> int:
         import upload
         res = upload.upload(all_rows, fetcher, batch_size=args.batch_size)
         print(f"uploaded: {res}")
+    if args.rescore:
+        import upload
+        print(f"rescored: {upload.rescore(all_rows, fetcher)}")
     return 0
 
 

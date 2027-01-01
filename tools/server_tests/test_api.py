@@ -2329,5 +2329,32 @@ class ApiTest(unittest.TestCase):
         finally:
             self.clear_play()
 
+    def test_90_rescore_keeps_the_readers_marks(self):
+        self.rules_setup()
+        ev = self.sql("SELECT e.id, e.external_id, e.relevance_baseline AS b FROM jdv_events e "
+                      "WHERE e.origin='wikipedia_onthisday' AND e.status='verified' AND e.section='general' "
+                      "AND e.id NOT IN (SELECT event_id FROM jdv_engagements) ORDER BY e.id LIMIT 2")
+        marked, plain = ev
+        self.engage([{"event_id": int(marked["id"]), "kind": "relevance", "score": 5}], token=USER_TOKEN)
+
+        def score(e):
+            r = self.sql(f"SELECT relevance_baseline AS b, relevance_score AS s FROM jdv_events WHERE id={e['id']}")[0]
+            return float(r["b"]), float(r["s"])
+        b, s = score(marked)
+        shift = s - b
+        self.assertGreater(shift, 0)
+        rows = [{"external_id": e["external_id"], "relevance_baseline": 0.123} for e in ev]
+        rows.append({"external_id": "wiki:nowhere", "relevance_baseline": 0.5})
+        req = {"op": "rescoreEvents", "origin": "wikipedia_onthisday", "rows": rows}
+        st, r = self.call(req)
+        self.assertEqual((st, r["events"], r["candidates"]), (200, 2, 2), r)
+        self.assertEqual(score(plain), (0.123, 0.123))
+        self.assertAlmostEqual(score(marked)[1], 0.123 + shift, places=3)
+        self.assertEqual(self.call(req)[1]["events"], 0, "unchanged rows are not touched")
+        self.assertEqual(self.call(req, token=PLAIN_TOKEN)[0], 403)
+        bad = dict(req, rows=[{"external_id": "x", "relevance_baseline": 2}])
+        self.assertEqual(self.call(bad)[1]["error"], "field:relevance_baseline")
+
+
 if __name__ == "__main__":
     unittest.main()

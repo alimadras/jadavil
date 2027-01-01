@@ -20,6 +20,10 @@ on:
         description: 'Send candidates to jadavil_api.php'
         type: boolean
         default: false
+      rescore:
+        description: 'Send only new relevance scores, published events too (needs wikidata)'
+        type: boolean
+        default: false
       promote:
         description: 'Then publish candidates with a place (promoteCandidates)'
         type: boolean
@@ -41,7 +45,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Server check
-        if: inputs.upload || inputs.promote
+        if: inputs.upload || inputs.promote || inputs.rescore
         env:
           JADAVIL_API_KEY: ${{ secrets.JADAVIL_API_KEY }}
           JADAVIL_ADMIN_TOKEN: ${{ secrets.JADAVIL_ADMIN_TOKEN }}
@@ -62,6 +66,7 @@ jobs:
           args="--from ${{ inputs.from }} --to ${{ inputs.to }} --out out"
           [ "${{ inputs.wikidata }}" = "true" ] && args="$args --wikidata"
           [ "${{ inputs.upload }}" = "true" ] && args="$args --upload"
+          [ "${{ inputs.rescore }}" = "true" ] && args="$args --rescore"
           python3 -I tools/wiki_seed/scrape.py $args
       - name: Publish
         if: inputs.promote

@@ -200,6 +200,53 @@ class Heuristics(unittest.TestCase):
         self.assertEqual(location.find_country_in_text("born in South Korea")[0]["name"], "South Korea")
 
 
+
+class Fame(unittest.TestCase):
+    """What an event's fame is taken from."""
+
+    FRANCE = {"qid": "Q142", "types": ["Q6256"], "links": 330, "lat": 47.0}
+    # A city whose type is not in our lists, but someone was born there.
+    LYON = {"qid": "Q456", "types": ["Q999999"], "links": 200, "lat": 45.7}
+    RIOT = {"qid": "Q1000", "types": ["Q124757"], "links": 3}
+    GIANT = {"qid": "Q9", "types": ["Q5"], "links": 240, "birth": "Q456"}
+    MINOR = {"qid": "Q10", "types": ["Q5"], "links": 4, "birth": "Q456"}
+
+    def row(self, category, people=()):
+        return {"category": category, "selected": False, "pages": [], "people": list(people)}
+
+    def test_places_lend_no_fame(self):
+        ents = [self.FRANCE, self.LYON, self.RIOT]
+        self.assertEqual(wikidata.fame(self.row("event"), ents, {"Q456"}), 3)
+        self.assertEqual(wikidata.fame(self.row("event"), [self.FRANCE, {}], set()), 0)
+
+    def test_a_birth_is_as_famous_as_its_person(self):
+        row = self.row("birth", [{"wikidata": "Q10", "role": "subject"}])
+        self.assertEqual(wikidata.fame(row, [self.GIANT, self.FRANCE, self.MINOR], set()), 4)
+        self.assertEqual(wikidata.fame(self.row("death"), [self.FRANCE, self.GIANT], set()), 240)
+
+    def test_birth_of_a_giant_beats_an_obscure_event(self):
+        event = mapping._relevance(self.row("event"), 3)
+        self.assertGreater(mapping._relevance(self.row("birth"), 240), event)
+        self.assertLess(mapping._relevance(self.row("birth"), 4), event)
+        self.assertGreater(mapping._relevance(self.row("event"), 100), event)
+
+    def test_enrich_scores_without_the_places(self):
+        ents = {e["qid"]: e for e in (self.FRANCE, self.LYON, self.RIOT, self.GIANT)}
+
+        class Cache:
+            def get_many(self, qids):
+                return {q: dict(ents[q]) for q in qids if q in ents}
+        row = {**self.row("event"), "needs_location": False, "sources": [],
+               "place": {"confidence": 0.99, "precision": "city"},
+               "pages": [{"wikidata": q, "title": q} for q in ("Q142", "Q456", "Q1000")]}
+        birth = {**self.row("birth", [{"wikidata": "Q9", "role": "subject", "confidence": 0.9, "name": "G"}]),
+                 "needs_location": False, "sources": [], "place": {"confidence": 0.99, "precision": "city"},
+                 "pages": [{"wikidata": "Q9", "title": "G"}]}
+        wikidata.enrich([row, birth], Cache())
+        self.assertEqual(row["relevance_baseline"], mapping._relevance(row, 3))
+        self.assertEqual(birth["relevance_baseline"], mapping._relevance(birth, 240))
+
+
 if __name__ == "__main__":
     unittest.main()
 

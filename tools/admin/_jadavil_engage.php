@@ -30,6 +30,13 @@ const POINT_RULES = [
     'submit'      => ['base' => 10, 'bonus' => 25, 'cap' => 50],   // bonus: published by an admin (uncapped)
 ];
 const ENGAGE_KINDS = ['relevance', 'verdict', 'alt_date', 'translation', 'comment', 'witness', 'correction', 'link'];
+// What readers' marks and witnesses add to an event's baseline (stats row s,
+// which may be missing). Binds: max_shift, full_votes, full_votes,
+// per_witness, max_witness (types d i i d d) from JDV_RULES['relevance'].
+const JDV_READER_SHIFT_SQL =
+    "IF(COALESCE(s.relevance_votes, 0) = 0, 0,
+        (s.relevance_sum / s.relevance_votes - 3) / 2 * ? * LEAST(s.relevance_votes, ?) / ?)
+     + LEAST(COALESCE(s.witnesses, 0) * ?, ?)";
 const ENGAGE_BATCH_MAX = 50;
 const ALT_DATES_PER_EVENT_MAX = 3;
 const TEXT_MAX = ['comment' => 1000, 'testimony' => 1000, 'title' => 300, 'summary' => 2000,
@@ -287,17 +294,60 @@ function jdv_refresh_event_stats(int $eventId): void {
     $touch = db()->prepare(
         "UPDATE jdv_events e JOIN jdv_event_stats s ON s.event_id = e.id
             SET e.witness_count = s.witnesses,
-                e.relevance_score = GREATEST(0, e.relevance_baseline
-                    + IF(s.relevance_votes = 0, 0,
-                         (s.relevance_sum / s.relevance_votes - 3) / 2 * ?
-                         * LEAST(s.relevance_votes, ?) / ?)
-                    + LEAST(s.witnesses * ?, ?)),
+                e.relevance_score = GREATEST(0, e.relevance_baseline + " . JDV_READER_SHIFT_SQL . "),
                 e.updated_at = CURRENT_TIMESTAMP(3)
           WHERE e.id = ?");
     $full = (int)$rv['full_votes'];
     $touch->bind_param('diiddi', $rv['max_shift'], $full, $full, $rv['per_witness'], $rv['max_witness'], $eventId);
     $touch->execute();
     $touch->close();
+}
+
+/**
+ * op rescoreEvents {origin, rows: [{external_id, relevance_baseline}]} (admin):
+ * new baselines for candidates and published events, the readers' marks and
+ * witnesses kept on top. Only rows that change are touched.
+ */
+function jdv_rescore_events(array $rows, string $origin): array {
+    $clean = [];
+    foreach ($rows as $r) {
+        $id = is_array($r) ? ($r['external_id'] ?? null) : null;
+        $b = is_array($r) ? ($r['relevance_baseline'] ?? null) : null;
+        if (!is_string($id) || $id === '' || strlen($id) > 96) fail(400, 'field:external_id');
+        if ((!is_int($b) && !is_float($b)) || $b < 0 || $b > 1) fail(400, 'field:relevance_baseline');
+        $clean[] = [$id, (float)$b];
+    }
+    $rv = JDV_RULES['relevance'];
+    $full = (int)$rv['full_votes'];
+    $out = ['candidates' => 0, 'events' => 0];
+    db()->begin_transaction();
+    try {
+        $cand = db()->prepare(
+            "UPDATE jdv_seed_candidates SET relevance_baseline = ?
+              WHERE external_id = ? AND origin = ? AND ABS(relevance_baseline - ?) > 0.0005");
+        $ev = db()->prepare(
+            "UPDATE jdv_events e LEFT JOIN jdv_event_stats s ON s.event_id = e.id
+                SET e.relevance_score = GREATEST(0, ? + " . JDV_READER_SHIFT_SQL . "),
+                    e.relevance_baseline = ?,
+                    e.updated_at = CURRENT_TIMESTAMP(3)
+              WHERE e.external_id = ? AND e.origin = ? AND ABS(e.relevance_baseline - ?) > 0.0005");
+        foreach ($clean as [$id, $b]) {
+            $cand->bind_param('dssd', $b, $id, $origin, $b);
+            $cand->execute();
+            $out['candidates'] += $cand->affected_rows;
+            $ev->bind_param('ddiidddssd', $b, $rv['max_shift'], $full, $full, $rv['per_witness'],
+                            $rv['max_witness'], $b, $id, $origin, $b);
+            $ev->execute();
+            $out['events'] += $ev->affected_rows;
+        }
+        $cand->close();
+        $ev->close();
+        db()->commit();
+    } catch (Throwable $e) {
+        db()->rollback();
+        throw $e;
+    }
+    return $out;
 }
 
 /** Apply one engagement item. Returns ['points' => int, 'id' => int]. */
