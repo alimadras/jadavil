@@ -59,12 +59,21 @@ void main() {
     expect(minorLives(events, p), isNot(contains(20)));
   });
 
-  test('the edition is ten general events, best first, without minor lives', () {
+  test('a life close to our story is kept, a footballer is not', () {
+    final events = [
+      for (var i = 0; i < 12; i++) ev(i, category: 'birth', relevance: 0.9, who: 'German chemist'),
+      ev(20, category: 'birth', relevance: 0.1, who: 'Fatimid caliph from 1021 to 1036'),
+      ev(21, category: 'birth', relevance: 0.1, who: 'Footballer from Cairo'),
+    ];
+    expect(minorLives(events, ReaderProfile()), {10, 11, 21});
+  });
+
+  test('the edition is twenty general events, best first, without minor lives', () {
     final events = [
       for (var i = 0; i < 30; i++) ev(i, relevance: i / 100),
       ev(99, relevance: 1, section: 'fatimid'),
     ];
-    expect(pickEdition(events, ReaderProfile(), minor: {29}), [for (var i = 28; i > 18; i--) i]);
+    expect(pickEdition(events, ReaderProfile(), minor: {29}), [for (var i = 28; i > 8; i--) i]);
     expect(pickEdition(events, ReaderProfile(), marks: {29: 1}).contains(29), isFalse);
     expect(pickEdition([ev(1), ev(2)], ReaderProfile(), minor: {2}), [1, 2], reason: 'a thin day is filled up');
   });

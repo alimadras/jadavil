@@ -127,13 +127,13 @@ void main() {
     ];
   }
 
-  testWidgets('opens on a short edition: every Fatimi event, then ten others', (tester) async {
+  testWidgets('opens on a short edition: every Fatimi event, then twenty others', (tester) async {
     extra = extraEvents(25);
     access = 'approved';
     fatimidIds = {fixture[0]['id'] as int, 1000};
     await AuthService.instance.applyServerUser(user());
     await pumpDeck(tester, whole: false);
-    expect(find.text('0 of 12 marked'), findsOneWidget);
+    expect(find.text('0 of 22 marked'), findsOneWidget);
     expect(fatimidIds, contains(current(tester)), reason: 'Fatimi first');
     expect(find.byType(TopRelevantStrip), findsNothing, reason: 'the edition is the top already');
     expect(find.byKey(const ValueKey('year_scrubber')), findsNothing);
@@ -144,19 +144,19 @@ void main() {
     final total = fixture.length + extra.length;
     await pumpDeck(tester, whole: false);
     final seen = <int>{};
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 20; i++) {
       final id = current(tester);
       expect(seen.add(id), isTrue, reason: 'a new card each time');
       await tester.tap(find.byKey(ValueKey('mark_not_$id')));
       await tester.pumpAndSettle(const Duration(milliseconds: 500));
-      if (i < 9) expect(find.text('${i + 1} of 10 marked'), findsOneWidget);
+      if (i < 19) expect(find.text('${i + 1} of 20 marked'), findsOneWidget);
     }
     expect(find.text("That's the day"), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('deck_explore_all')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('deck_explore_all')));
     await tester.pumpAndSettle();
-    expect(find.text('10 of $total marked'), findsOneWidget);
+    expect(find.text('20 of $total marked'), findsOneWidget);
     expect(find.byKey(const ValueKey('year_scrubber')), findsOneWidget);
   });
 
