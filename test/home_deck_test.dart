@@ -313,6 +313,8 @@ void main() {
     expect(tiles.length, 20 + fatimidTiles, reason: 'every Fatimi event, then the top 20');
     expect(tiles.take(fatimidTiles).every((e) => e.section == 'fatimid'), isTrue, reason: 'Fatimi first');
 
+    await tester.ensureVisible(find.byKey(const ValueKey('today_fatimid_only')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('today_fatimid_only')));
     await tester.pumpAndSettle();
     expect(find.text('0 of 2 marked'), findsOneWidget);
