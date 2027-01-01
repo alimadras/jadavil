@@ -78,7 +78,10 @@ class MeanwhileService {
   Future<List<TimelineItem>> around(int jdn) {
     final done = _done[jdn];
     if (done != null) return Future.value(done);
-    return _inflight[jdn] ??= _around(jdn).whenComplete(() => _inflight.remove(jdn));
+    // A block body: returning the removed future would make it wait for itself.
+    return _inflight[jdn] ??= _around(jdn).whenComplete(() {
+      _inflight.remove(jdn);
+    });
   }
 
   Future<List<TimelineItem>> _around(int jdn) async {
