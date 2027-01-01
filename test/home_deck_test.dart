@@ -108,6 +108,17 @@ void main() {
     }
   }
 
+  /// The id of the card the deck shows now.
+  int current(WidgetTester tester) {
+    final keys = tester
+        .widgetList(find.byWidgetPredicate(
+            (w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('mark_relevant_')))
+        .map((w) => (w.key as ValueKey<String>).value)
+        .toList();
+    expect(keys.length, 1, reason: 'one card at a time');
+    return int.parse(keys.single.substring('mark_relevant_'.length));
+  }
+
   List<Map<String, dynamic>> extraEvents(int n) {
     final base = fixture.firstWhere((e) => (e['date'] as Map)['recurring'] != true);
     return [
@@ -170,17 +181,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('0 of $total marked'), findsOneWidget);
   });
-
-  /// The id of the card the deck shows now.
-  int current(WidgetTester tester) {
-    final keys = tester
-        .widgetList(find.byWidgetPredicate(
-            (w) => w.key is ValueKey<String> && (w.key as ValueKey<String>).value.startsWith('mark_relevant_')))
-        .map((w) => (w.key as ValueKey<String>).value)
-        .toList();
-    expect(keys.length, 1, reason: 'one card at a time');
-    return int.parse(keys.single.substring('mark_relevant_'.length));
-  }
 
   Iterable<Map<String, dynamic>> engaged() =>
       requests.where((r) => r['op'] == 'engage').expand((r) => (r['items'] as List).cast<Map<String, dynamic>>());
