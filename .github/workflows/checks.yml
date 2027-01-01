@@ -28,7 +28,7 @@ jobs:
           - name: latest entries
             run: flutter test --timeout 30s test/latest_test.dart
           - name: personal ranking
-            run: flutter test --timeout 30s test/personal_rank_test.dart test/daily_edition_test.dart
+            run: flutter test --timeout 30s test/personal_rank_test.dart test/daily_edition_test.dart test/our_story_test.dart
           - name: search
             run: flutter test --timeout 30s test/search_test.dart
           - name: sign-in

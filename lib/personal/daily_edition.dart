@@ -4,15 +4,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:jadavil/models/event.dart';
 import 'package:jadavil/personal/life_field.dart';
+import 'package:jadavil/personal/our_story.dart';
 import 'package:jadavil/personal/personal_rank.dart';
 
 /// How many general events the day's short edition holds (Fatimi events come
 /// on top of these, all of them).
-const kEditionCount = 10;
+const kEditionCount = 20;
 
 /// A day's births (and, apart, its deaths) shown without asking: the best
 /// known [kLivesKept], where a footballer, an actor, a singer or a politician
-/// has to be among the first [kEverydayLivesKept].
+/// has to be among the first [kEverydayLivesKept]. A life close to our story
+/// (and not in those fields) is always shown.
 const kLivesKept = 10;
 const kEverydayLivesKept = 3;
 
@@ -43,6 +45,7 @@ Set<int> minorLives(List<HistEvent> events, ReaderProfile profile) {
       final field = lifeFieldOf(who?.description);
       final kept = kEverydayFields.contains(field) ? kEverydayLivesKept : kLivesKept;
       if (i < kept || e.selected) continue;
+      if (!kEverydayFields.contains(field) && storyCloseness(e) >= kCloseToStory) continue;
       if (who != null &&
           (profile.netMarks(personFeature(who)) > 0 ||
               (field != LifeField.other && profile.netMarks(fieldFeature(field)) >= _followMarks))) {
@@ -85,7 +88,8 @@ List<int> pickEdition(
 class EditionStore {
   const EditionStore();
 
-  static const _kKey = 'daily_edition_v1';
+  // v2: twenty cards, ranked with closeness to our story.
+  static const _kKey = 'daily_edition_v2';
   static const _keep = 14;
 
   Future<Map<String, dynamic>> _all(SharedPreferences prefs) async {

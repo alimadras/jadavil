@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:jadavil/models/event.dart';
 import 'package:jadavil/personal/life_field.dart';
+import 'package:jadavil/personal/our_story.dart';
 
 /// What the reader's own marks say they care about, built on the phone from
 /// the events they marked Interesting / Not interesting (relevance ≥ 4 / ≤ 2),
@@ -88,12 +89,14 @@ const _weights = {
 /// - what the reader's own marks say about its people, places, sources, kind;
 /// - being in the reader's country (+0.20) or region (+0.08);
 /// - how well it is sourced (+0.03 per source, up to 5);
-/// - Wikipedia's own pick for the day (+0.10).
+/// - Wikipedia's own pick for the day (+0.10);
+/// - how close it is to the story Jadavil tells ([storyCloseness], ≤ 0.85).
 /// An event the reader marked Not interesting sinks; one marked
 /// Interesting is already known to them and drops a little.
 double personalScore(HistEvent e, ReaderProfile profile, {int? myMark}) {
   var s = e.relevance;
   if (e.selected) s += 0.10;
+  s += storyCloseness(e);
   s += math.min(e.sources.length, 5) * 0.03;
   for (final f in featuresOf(e)) {
     final n = profile.affinity[f];
