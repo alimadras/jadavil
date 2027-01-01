@@ -4,7 +4,7 @@ For every linked page's Q-id, one SPARQL batch fetches:
   P31 instance-of   -> is it a human (Q5)? what kind of place?
   P625 coordinates, P17 country, P276 location, P30 continent
   P19 / P20         birth / death place (for births and deaths)
-  sitelinks         number of language editions = fame, used for relevance
+  sitelinks         number of language editions = fame, used for relevance (see fame)
 Referenced places (P17/P276/P19/P20/P30) get a second pass so they carry
 their own coordinates and labels. Results are cached per Q-id in SQLite, so
 the full year only queries each entity once.
@@ -148,6 +148,9 @@ def enrich(rows: list[dict], cache: WikidataCache) -> dict:
     third = {e.get("continent") for e in ents.values() if e.get("continent")} - set(ents)
     ents.update(cache.get_many(third))
 
+    # Whatever something else is located in, or was born in, is a place.
+    place_ids = refs | second | third
+
     counters = {"people_confirmed": 0, "people_dropped": 0, "place_upgraded": 0}
     for r in rows:
         page_ents = [ents.get(p.get("wikidata") or "", {}) for p in r["pages"]]
@@ -156,9 +159,30 @@ def enrich(rows: list[dict], cache: WikidataCache) -> dict:
         if place and (r["place"] is None or place["confidence"] > r["place"]["confidence"]):
             r["place"] = place
             counters["place_upgraded"] += 1
-        sitelinks = max((e.get("links", 0) for e in page_ents), default=0)
-        mapping.rescore(r, sitelinks)
+        mapping.rescore(r, fame(r, page_ents, place_ids))
     return counters
+
+
+PLACE_TYPES = COUNTRY_TYPES | CITY_TYPES | REGION_TYPES
+
+
+def fame(row: dict, page_ents: list[dict], place_ids: set[str]) -> int:
+    """Language editions of what the row is about.
+
+    A birth or death is as famous as its person. Anything else is as famous
+    as its best known linked page that is not a country, city or region: a
+    small event in France is not as famous as France."""
+    if row["category"] in ("birth", "death"):
+        subject = next((p.get("wikidata") for p in row["people"]
+                        if p.get("role") == "subject" and p.get("wikidata")), None)
+        for e in page_ents:
+            if subject and e.get("qid") == subject:
+                return e.get("links", 0)
+        humans = [e for e in page_ents if HUMAN in (e.get("types") or [])]
+        return humans[0].get("links", 0) if humans else 0
+    return max((e.get("links", 0) for e in page_ents
+                if e.get("qid") not in place_ids
+                and not PLACE_TYPES & set(e.get("types") or [])), default=0)
 
 
 def _people(row: dict, ents: dict, counters: dict) -> None:

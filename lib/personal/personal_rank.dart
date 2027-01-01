@@ -1,13 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:jadavil/models/event.dart';
+import 'package:jadavil/personal/life_field.dart';
 
 /// What the reader's own marks say they care about, built on the phone from
 /// the events they marked Interesting / Not interesting (relevance ≥ 4 / ≤ 2),
 /// plus where they are. Nothing about it is sent to the server.
 ///
-/// Each feature of a marked event (its country, region, place, people,
-/// non-Wikipedia sources and kind) collects +1 per interesting mark and −1
+/// Each feature of a marked event (its country, region, place, people, what
+/// they are known for, non-Wikipedia sources and kind) collects +1 per interesting mark and −1
 /// per not-interesting one.
 class ReaderProfile {
   ReaderProfile({this.homeCountry, this.homeRegion, Map<String, double>? affinity})
@@ -39,10 +40,15 @@ class ReaderProfile {
     return ReaderProfile(homeCountry: homeCountry, homeRegion: homeRegion, affinity: a);
   }
 
+  double netMarks(String feature) => affinity[feature] ?? 0;
+
   bool get isEmpty => affinity.isEmpty && homeCountry == null && homeRegion == null;
 }
 
 String _k(String s) => s.trim().toLowerCase();
+
+String personFeature(Person p) => 'person:${_k(p.name)}';
+String fieldFeature(LifeField f) => 'field:${f.name}';
 
 /// The features a reader's taste is learned on. Wikipedia itself is a source
 /// of nearly every event, so it says nothing about taste and is left out.
@@ -55,7 +61,9 @@ Set<String> featuresOf(HistEvent e) {
     if (p.precision != 'country') out.add('place:${_k(p.name)}');
   }
   for (final person in e.people) {
-    out.add('person:${_k(person.name)}');
+    out.add(personFeature(person));
+    final field = lifeFieldOf(person.description);
+    if (field != LifeField.other) out.add(fieldFeature(field));
   }
   for (final s in e.sources) {
     if (s.isWikipedia) continue;
@@ -70,6 +78,7 @@ const _weights = {
   'person': 0.20,
   'place': 0.15,
   'country': 0.12,
+  'field': 0.10,
   'source': 0.10,
   'region': 0.05,
   'kind': 0.04,

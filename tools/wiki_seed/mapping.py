@@ -29,7 +29,12 @@ FEED_TO_CATEGORY = {
 WIKITEXT_SECTION = {"event": "events", "birth": "births", "death": "deaths",
                     "observance": "holidays"}
 
-BASE_RELEVANCE = {"event": 0.55, "death": 0.40, "birth": 0.35, "observance": 0.45}
+# Kind is only a starting point; fame (Wikipedia language editions, from
+# Wikidata) decides most of the score, so an obscure event stays below the
+# birth of a giant.
+BASE_RELEVANCE = {"event": 0.30, "death": 0.20, "birth": 0.20, "observance": 0.30}
+FAME_WEIGHT = 0.50
+FAME_FULL = 250  # language editions that count as full fame
 SELECTED_BOOST = 0.25
 LICENSE = "CC BY-SA 4.0"
 TITLE_MAX = 90
@@ -411,7 +416,7 @@ def _relevance(row: dict, sitelinks: int | None = None) -> float:
     if row.get("selected"):
         score += SELECTED_BOOST
     if sitelinks is not None:
-        score += 0.2 * min(1.0, math.log1p(sitelinks) / math.log1p(250))
+        score += FAME_WEIGHT * min(1.0, math.log1p(sitelinks) / math.log1p(FAME_FULL))
     else:
         score += 0.02 * min(5, len(row.get("pages") or []))
     return round(min(1.0, score), 3)

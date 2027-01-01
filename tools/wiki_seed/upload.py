@@ -22,6 +22,25 @@ from fetch import Fetcher
 DEFAULT_URL = "https://msbhorizons.com/horizons/jadavil_api.php"
 
 
+def rescore(rows: list[dict], fetcher: Fetcher | None = None, *, batch_size: int = 500,
+            log=print) -> dict:
+    """Send only the relevance baselines, to events already published too
+    (submitCandidates never touches those). Readers' marks are kept."""
+    from promote import call
+    if fetcher is None or fetcher.offline:
+        fetcher = Fetcher(Path("."), min_interval=0.0)
+    totals = {"sent": 0, "candidates": 0, "events": 0}
+    for i in range(0, len(rows), batch_size):
+        batch = [{"external_id": r["external_id"], "relevance_baseline": r["relevance_baseline"]}
+                 for r in rows[i:i + batch_size]]
+        res = call(fetcher, {"op": "rescoreEvents", "origin": "wikipedia_onthisday", "rows": batch})
+        totals["sent"] += len(batch)
+        totals["candidates"] += int(res["candidates"])
+        totals["events"] += int(res["events"])
+        log(f"  rescored {totals['sent']}/{len(rows)}: {totals['events']} events changed")
+    return totals
+
+
 def upload(rows: list[dict], fetcher: Fetcher | None = None, *, batch_size: int = 200,
            log=print, origin: str = "wikipedia_onthisday") -> dict:
     """Send rows; returns the summed server counters.

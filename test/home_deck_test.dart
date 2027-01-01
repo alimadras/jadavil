@@ -90,7 +90,8 @@ void main() {
     AuthService.instance.resetForTest();
   });
 
-  Future<void> pumpDeck(WidgetTester tester) async {
+  /// The deck on the whole day, or on the short edition it opens with.
+  Future<void> pumpDeck(WidgetTester tester, {bool whole = true}) async {
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -99,6 +100,10 @@ void main() {
     final deck = find.byKey(const ValueKey('today_view_deck'));
     if (deck.evaluate().isNotEmpty) {
       await tester.tap(deck);
+      await tester.pumpAndSettle();
+    }
+    if (whole) {
+      await tester.tap(find.byKey(const ValueKey('today_filter_all')));
       await tester.pumpAndSettle();
     }
   }
@@ -113,6 +118,69 @@ void main() {
     expect(keys.length, 1, reason: 'one card at a time');
     return int.parse(keys.single.substring('mark_relevant_'.length));
   }
+
+  List<Map<String, dynamic>> extraEvents(int n) {
+    final base = fixture.firstWhere((e) => (e['date'] as Map)['recurring'] != true);
+    return [
+      for (var i = 0; i < n; i++)
+        {...base, 'id': 1000 + i, 'title': 'Extra event $i', 'selected': false, 'relevance': i / 100},
+    ];
+  }
+
+  testWidgets('opens on a short edition: every Fatimi event, then ten others', (tester) async {
+    extra = extraEvents(25);
+    access = 'approved';
+    fatimidIds = {fixture[0]['id'] as int, 1000};
+    await AuthService.instance.applyServerUser(user());
+    await pumpDeck(tester, whole: false);
+    expect(find.text('0 of 12 marked'), findsOneWidget);
+    expect(fatimidIds, contains(current(tester)), reason: 'Fatimi first');
+    expect(find.byType(TopRelevantStrip), findsNothing, reason: 'the edition is the top already');
+    expect(find.byKey(const ValueKey('year_scrubber')), findsNothing);
+  });
+
+  testWidgets('marking never swaps the edition; its end opens the whole day', (tester) async {
+    extra = extraEvents(25);
+    final total = fixture.length + extra.length;
+    await pumpDeck(tester, whole: false);
+    final seen = <int>{};
+    for (var i = 0; i < 10; i++) {
+      final id = current(tester);
+      expect(seen.add(id), isTrue, reason: 'a new card each time');
+      await tester.tap(find.byKey(ValueKey('mark_not_$id')));
+      await tester.pumpAndSettle(const Duration(milliseconds: 500));
+      if (i < 9) expect(find.text('${i + 1} of 10 marked'), findsOneWidget);
+    }
+    expect(find.text("That's the day"), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('deck_explore_all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('deck_explore_all')));
+    await tester.pumpAndSettle();
+    expect(find.text('10 of $total marked'), findsOneWidget);
+    expect(find.byKey(const ValueKey('year_scrubber')), findsOneWidget);
+  });
+
+  testWidgets('lesser-known births stay hidden until asked for', (tester) async {
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    final birth = fixture.firstWhere((e) => e['category'] == 'birth');
+    extra = [
+      for (var i = 0; i < 20; i++) {...birth, 'id': 2000 + i, 'relevance': i / 100},
+    ];
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(), home: const Scaffold(body: Today())));
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('today_filter_all')));
+    await tester.pumpAndSettle();
+    final total = fixture.length + 20;
+    expect(find.text('0 of ${total - 11} marked'), findsOneWidget, reason: '21 births, the top 10 kept');
+    final chip = find.byKey(const ValueKey('today_minor_lives'));
+    await tester.ensureVisible(chip);
+    await tester.pumpAndSettle();
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.text('0 of $total marked'), findsOneWidget);
+  });
 
   Iterable<Map<String, dynamic>> engaged() =>
       requests.where((r) => r['op'] == 'engage').expand((r) => (r['items'] as List).cast<Map<String, dynamic>>());
@@ -230,11 +298,7 @@ void main() {
     expect(current(tester), top, reason: 'the tapped tile is now the main card');
   });
   testWidgets('deck: every event of the day can be marked; tiles show the top 20; Fatimi only', (tester) async {
-    final base = fixture.firstWhere((e) => (e['date'] as Map)['recurring'] != true);
-    extra = [
-      for (var i = 0; i < 25; i++)
-        {...base, 'id': 1000 + i, 'title': 'Extra event $i', 'selected': false, 'relevance': i / 100},
-    ];
+    extra = extraEvents(25);
     access = 'approved';
     fatimidIds = {fixture[0]['id'] as int, fixture[1]['id'] as int};
     await AuthService.instance.applyServerUser(user());
@@ -249,6 +313,8 @@ void main() {
     expect(tiles.length, 20 + fatimidTiles, reason: 'every Fatimi event, then the top 20');
     expect(tiles.take(fatimidTiles).every((e) => e.section == 'fatimid'), isTrue, reason: 'Fatimi first');
 
+    await tester.ensureVisible(find.byKey(const ValueKey('today_fatimid_only')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('today_fatimid_only')));
     await tester.pumpAndSettle();
     expect(find.text('0 of 2 marked'), findsOneWidget);

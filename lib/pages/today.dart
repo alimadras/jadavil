@@ -7,6 +7,7 @@ import 'package:jadavil/calendar/hijri.dart';
 import 'package:jadavil/models/event.dart';
 import 'package:jadavil/pages/event_detail.dart';
 import 'package:jadavil/services/calendar_service.dart';
+import 'package:jadavil/personal/daily_edition.dart';
 import 'package:jadavil/personal/personal_rank.dart';
 import 'package:jadavil/services/dbhelper.dart';
 import 'package:jadavil/services/home_place_service.dart';
@@ -27,6 +28,11 @@ import 'package:jadavil/widgets/year_scrubber.dart';
 /// filter and the cards. Cards come from the local cache at once and from
 /// the server when the cache is missing or stale (see
 /// [SyncService.loadDay]); pull to force a refresh.
+///
+/// A day is hundreds of events, so the page opens on a short **edition**
+/// (*For you*): every Fatimi event, then the best [kEditionCount] others. The
+/// other chips open the whole day, where minor births and deaths stay hidden
+/// until asked for (see `daily_edition.dart`).
 ///
 /// The default view is a **deck**: one card at a time with the call to
 /// action under it (interesting / not interesting, plus translate, I was
@@ -59,6 +65,18 @@ class _TodayState extends State<Today> {
   /// Only the gated Fatimi events (approved readers, main Today page).
   bool _fatimidOnly = false;
 
+  /// The whole day instead of the short edition.
+  bool _whole = false;
+
+  /// Minor births and deaths shown in the whole day.
+  bool _withMinor = false;
+
+  /// The edition's general events, best first, and the day's minor lives:
+  /// both picked when a day loads, so marking cards never reshuffles them.
+  List<int> _editionIds = const [];
+  Set<int> _minor = const {};
+  late Future<void> _profileReady;
+
   /// How many of the day's most relevant events the small tiles show.
   static const topCount = 20;
   final _deck = PageController();
@@ -82,10 +100,11 @@ class _TodayState extends State<Today> {
     _calendar.addListener(_load);
     _basis.addListener(_load);
     DBHelper.instance.changes.addListener(_requery);
-    HomePlaceService.instance.choice.addListener(_rebuildProfile);
+    HomePlaceService.instance.choice.addListener(_homeChanged);
+    // An unreadable profile must not keep the day from showing.
+    _profileReady = _rebuildProfileNow().catchError((Object _) {});
     _load();
     _loadLatest();
-    _rebuildProfileNow();
   }
 
   Future<void> _loadLatest() async {
@@ -116,6 +135,28 @@ class _TodayState extends State<Today> {
         marks: marks, markedEvents: events, homeCountry: home?.$1, homeRegion: home?.$2));
   }
 
+  /// Another home country ranks the day anew.
+  Future<void> _homeChanged() async {
+    await _rebuildProfileNow();
+    if (mounted && !_loading) await _requeryNow(repick: true);
+  }
+
+  /// The edition and minor lives of a day's [events]; an edition already
+  /// picked for this very day is kept.
+  Future<(List<int>, Set<int>)> _pick(List<HistEvent> events, Map<int, int> marks) async {
+    if (widget.section != null || events.isEmpty) return (const <int>[], const <int>{});
+    final (m, d) = _monthDay;
+    final day = '$_jdn:${_dayBasis.name}:$m-$d:${HomePlaceService.instance.iso ?? ''}';
+    await _profileReady;
+    final minor = minorLives(events, _profile);
+    final here = {for (final e in events) e.id};
+    final saved = await const EditionStore().read(day);
+    if (saved != null && saved.any(here.contains)) return (saved, minor);
+    final ids = pickEdition(events, _profile, marks: marks, minor: minor);
+    if (ids.isNotEmpty) await const EditionStore().write(day, ids);
+    return (ids, minor);
+  }
+
   void _openLatest() => Navigator.of(context)
       .push(MaterialPageRoute(builder: (_) => LatestPage(section: widget.section)));
 
@@ -126,7 +167,7 @@ class _TodayState extends State<Today> {
     DBHelper.instance.changes.removeListener(_requery);
     _requeryTimer?.cancel();
     _profileTimer?.cancel();
-    HomePlaceService.instance.choice.removeListener(_rebuildProfile);
+    HomePlaceService.instance.choice.removeListener(_homeChanged);
     _deck.dispose();
     super.dispose();
   }
@@ -159,9 +200,13 @@ class _TodayState extends State<Today> {
     final events = _inSection(res.events);
     final marks = await _readMarks(events);
     if (!mounted || gen != _generation) return;
+    final (edition, minor) = await _pick(events, marks);
+    if (!mounted || gen != _generation) return;
     setState(() {
       _events = events;
       _marks = marks;
+      _editionIds = edition;
+      _minor = minor;
       _error = res.error;
       _loading = false;
     });
@@ -178,15 +223,16 @@ class _TodayState extends State<Today> {
     };
   }
 
-  /// The cards in view. The deck runs through time (observances first, then
-  /// oldest to newest) so the year scrubber under it can jump straight to a
-  /// year; the list keeps the server's order (selected, then relevance).
+  /// The cards in view. The edition keeps its own order (Fatimi events through
+  /// time, then the best of the rest). The whole day's deck runs through time
+  /// (observances first, then oldest to newest) so the year scrubber under it
+  /// can jump straight to a year; the list keeps the server's order (selected, then relevance).
   List<HistEvent> get _shown {
-    final key = (_events, _filter, _fatimidFilter, _listView);
+    final key = (_events, _filter, _fatimidFilter, _listView, _edition, _editionIds, _withMinor, _minor);
     if (_shownKey != key) {
-      final l = _all;
-      // The deck holds the whole day (after the filters): every card can be marked.
-      _shownCache = _listView ? l : ([...l]..sort(compareChronological));
+      final l = _edition ? _editionEvents : _all;
+      // The whole-day deck has no cap (after the filters): every card can be marked.
+      _shownCache = _listView || _edition ? l : ([...l]..sort(compareChronological));
       _shownKey = key;
     }
     return _shownCache;
@@ -220,12 +266,42 @@ class _TodayState extends State<Today> {
     return out;
   }
 
+  /// The short edition is showing (never on the Fatimi page: it is all shown).
+  bool get _edition => !_whole && widget.section == null;
+
+  List<HistEvent> get _editionEvents {
+    final byId = {for (final e in _events) e.id: e};
+    return [
+      ...[for (final e in _events) if (e.section == 'fatimid') e]..sort(compareChronological),
+      for (final id in _editionIds)
+        if (byId[id] case final e? when e.section != 'fatimid') e,
+    ];
+  }
+
+  /// The day without its minor births and deaths, unless they were asked for.
+  List<HistEvent> get _visible =>
+      _withMinor || _minor.isEmpty ? _events : [for (final e in _events) if (!_minor.contains(e.id)) e];
+
+  /// Change what the deck holds, then open it on the first unmarked card.
+  void _choose(VoidCallback change) {
+    setState(change);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(_jumpToFirstUnmarked);
+    });
+  }
+
+  void _exploreAll() => _choose(() {
+        _whole = true;
+        _filter = null;
+        _fatimidOnly = false;
+      });
+
   bool get _fatimidFilter =>
-      _fatimidOnly && widget.section == null && AuthService.instance.fatimidApproved;
+      _fatimidOnly && _whole && widget.section == null && AuthService.instance.fatimidApproved;
 
   /// The day after the category and Fatimi-only filters.
   List<HistEvent> get _all => [
-        for (final e in _events)
+        for (final e in _visible)
           if ((_filter == null || e.category == _filter) && (!_fatimidFilter || e.section == 'fatimid')) e,
       ];
 
@@ -355,16 +431,23 @@ class _TodayState extends State<Today> {
     }
   }
 
-  Future<void> _requeryNow() async {
+  Future<void> _requeryNow({bool repick = false}) async {
     if (_loading) return;
     final gen = _generation;
     final (m, d) = _monthDay;
     final events = _inSection(await DBHelper.instance.eventsOnDay(_dayBasis, m, d));
     final marks = await _readMarks(events);
     if (!mounted || gen != _generation) return;
+    // Only other events (a sync) or another home change what is picked.
+    final before = {for (final e in _events) e.id};
+    final same = events.length == before.length && events.every((e) => before.contains(e.id));
+    final (edition, minor) = same && !repick ? (_editionIds, _minor) : await _pick(events, marks);
+    if (!mounted || gen != _generation) return;
     setState(() {
       _events = events;
       _marks = marks;
+      _editionIds = edition;
+      _minor = minor;
     });
   }
 
@@ -381,7 +464,8 @@ class _TodayState extends State<Today> {
   Widget build(BuildContext context) {
     final shown = _shown;
     final counts = <EventCategory, int>{};
-    for (final e in _events) {
+    final visible = _visible;
+    for (final e in visible) {
       counts[e.category] = (counts[e.category] ?? 0) + 1;
     }
     final marked = shown.where((e) => _marks.containsKey(e.id)).length;
@@ -465,6 +549,22 @@ class _TodayState extends State<Today> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
+                if (widget.section == null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      key: const ValueKey('today_edition'),
+                      label: Text('For you · ${_editionEvents.length}', style: const TextStyle(fontSize: 12)),
+                      visualDensity: VisualDensity.compact,
+                      selected: _edition,
+                      onSelected: (_) => _choose(() {
+                        _whole = false;
+                        _filter = null;
+                        _fatimidOnly = false;
+                      }),
+                    ),
+                  ),
+                _filterChip(null, 'All', visible.length),
                 if (widget.section == null && AuthService.instance.fatimidApproved && fatimidCount > 0)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
@@ -473,16 +573,23 @@ class _TodayState extends State<Today> {
                       avatar: const Icon(Icons.menu_book_outlined, size: 16),
                       label: Text('Fatimi only · $fatimidCount', style: const TextStyle(fontSize: 12)),
                       visualDensity: VisualDensity.compact,
-                      selected: _fatimidOnly,
-                      onSelected: (v) => setState(() {
+                      selected: _fatimidFilter,
+                      onSelected: (v) => _choose(() {
+                        _whole = true;
                         _fatimidOnly = v;
-                        WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFirstUnmarked());
                       }),
                     ),
                   ),
-                _filterChip(null, 'All', _events.length),
                 for (final c in EventCategory.values)
                   if ((counts[c] ?? 0) > 0) _filterChip(c, '${c.label}s', counts[c]!),
+                if (!_edition && _minor.isNotEmpty)
+                  FilterChip(
+                    key: const ValueKey('today_minor_lives'),
+                    label: Text('Lesser-known births & deaths · ${_minor.length}', style: const TextStyle(fontSize: 12)),
+                    visualDensity: VisualDensity.compact,
+                    selected: _withMinor,
+                    onSelected: (v) => _choose(() => _withMinor = v),
+                  ),
               ],
             ),
           ),
@@ -530,7 +637,7 @@ class _TodayState extends State<Today> {
             ]);
           }),
         ),
-        if (!_listView && shown.length > 1)
+        if (!_listView && !_edition && shown.length > 1)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: YearScrubber(
@@ -553,14 +660,16 @@ class _TodayState extends State<Today> {
     void open(HistEvent e) =>
         Navigator.of(context).push(MaterialPageRoute(builder: (_) => EventDetailPage(event: e)));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      TopRelevantStrip(
-        events: _topFor(shown, current?.id ?? -1),
-        marked: _marks.keys.toSet(),
-        onTap: (t) {
-          final j = shown.indexWhere((x) => x.id == t.id);
-          if (j >= 0) _goTo(j);
-        },
-      ),
+      // The edition is the day's most relevant already.
+      if (!_edition)
+        TopRelevantStrip(
+          events: _topFor(shown, current?.id ?? -1),
+          marked: _marks.keys.toSet(),
+          onTap: (t) {
+            final j = shown.indexWhere((x) => x.id == t.id);
+            if (j >= 0) _goTo(j);
+          },
+        ),
       LatestStrip(
         events: _latest,
         marked: _marks.keys.toSet(),
@@ -616,6 +725,8 @@ class _TodayState extends State<Today> {
             marked: marked,
             total: shown.length,
             onRestart: () => _goTo(0),
+            dayTotal: _visible.length,
+            onExplore: _edition && _visible.length > shown.length ? _exploreAll : null,
           );
         }
         final e = shown[i];
@@ -655,12 +766,13 @@ class _TodayState extends State<Today> {
   Widget _filterChip(EventCategory? c, String label, int n) => Padding(
         padding: const EdgeInsets.only(right: 6),
         child: ChoiceChip(
+          key: ValueKey('today_filter_${c?.name ?? 'all'}'),
           label: Text('$label · $n', style: const TextStyle(fontSize: 12)),
           visualDensity: VisualDensity.compact,
-          selected: _filter == c,
-          onSelected: (_) => setState(() {
+          selected: !_edition && _filter == c,
+          onSelected: (_) => _choose(() {
+            _whole = true;
             _filter = c;
-            WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToFirstUnmarked());
           }),
         ),
       );
@@ -668,9 +780,18 @@ class _TodayState extends State<Today> {
 
 /// The page after the last card.
 class _DeckEnd extends StatelessWidget {
-  const _DeckEnd({required this.marked, required this.total, required this.onRestart});
-  final int marked, total;
+  const _DeckEnd({
+    required this.marked,
+    required this.total,
+    required this.onRestart,
+    required this.dayTotal,
+    this.onExplore,
+  });
+  final int marked, total, dayTotal;
   final VoidCallback onRestart;
+
+  /// Set at the end of the short edition: opens the whole day.
+  final VoidCallback? onExplore;
 
   @override
   Widget build(BuildContext context) {
@@ -686,7 +807,12 @@ class _DeckEnd extends StatelessWidget {
             child: Column(children: [
               Icon(done ? Icons.task_alt : Icons.style_outlined, size: 40, color: AppColors.accent),
               const SizedBox(height: 10),
-              Text(done ? 'All $total cards marked' : '$marked of $total marked',
+              Text(
+                  onExplore != null
+                      ? "That's the day"
+                      : done
+                          ? 'All $total cards marked'
+                          : '$marked of $total marked',
                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.onSurface)),
               const SizedBox(height: 6),
               Text(
@@ -697,6 +823,14 @@ class _DeckEnd extends StatelessWidget {
                 style: const TextStyle(fontSize: 13, color: AppColors.onSurfaceMuted),
               ),
               const SizedBox(height: 12),
+              if (onExplore != null) ...[
+                FilledButton(
+                  key: const ValueKey('deck_explore_all'),
+                  onPressed: onExplore,
+                  child: Text('Explore all $dayTotal'),
+                ),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton(onPressed: onRestart, child: Text(done ? 'Look again' : 'Back to the first card')),
             ]),
           ),
